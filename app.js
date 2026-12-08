@@ -443,7 +443,8 @@ function ensureMap() {
   const otm = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, subdomains: 'abc', attribution: '© OpenTopoMap (CC-BY-SA) · © OSM' });
   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© contributeurs OpenStreetMap' });
   const wmt = L.tileLayer('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', { maxZoom: 18, opacity: 0.7, attribution: '© Waymarked Trails' });
-  S.map = L.map('map', { layers: [otm] });
+  S.map = L.map('map', { layers: [otm], zoomControl: false });
+  L.control.zoom({ position: 'bottomright' }).addTo(S.map);
   L.control.layers({ 'Topo (OpenTopoMap)': otm, 'Plan IGN': ign, 'OSM': osm }, { 'Sentiers balisés': wmt }, { collapsed: true }).addTo(S.map);
   L.control.scale({ imperial: false }).addTo(S.map);
   return S.map;
