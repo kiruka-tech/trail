@@ -3,141 +3,158 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Trouve ton trail</title>
-<meta name="theme-color" content="#1f3b2d">
+<title>Balise</title>
+<meta name="description" content="Des parcours de trail balisés autour de toi.">
+<meta name="theme-color" content="#F2F2F7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Trail">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Balise">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
-<header class="top">
-  <button id="backBtn" class="icon-btn" hidden aria-label="Retour">‹</button>
-  <h1 id="title">Trouve ton trail</h1>
-  <button id="settingsBtn" class="icon-btn" aria-label="Réglages">⚙︎</button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 13.5l1.6 1.2-1.8 3.1-1.9-.7a7.4 7.4 0 0 1-2 1.2l-.3 2H11l-.3-2a7.4 7.4 0 0 1-2-1.2l-1.9.7L5 14.7l1.6-1.2a7.6 7.6 0 0 1 0-2.9L5 9.3l1.8-3.1 1.9.7a7.4 7.4 0 0 1 2-1.2l.3-2h3.6l.3 2a7.4 7.4 0 0 1 2 1.2l1.9-.7L20.6 9.3 19 10.5a7.6 7.6 0 0 1 .4 3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.1-6.5-11A6.5 6.5 0 0 1 18.5 10c0 4.9-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><path d="M21 3L3 10.5l7.5 3 3 7.5L21 3z" fill="currentColor"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16v2.5M19 16v2.5M3.5 16h17v-4.2l-2-5.3h-13l-2 5.3V16zM3.8 11.5h16.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="7.5" cy="13.8" r="1.1" fill="currentColor"/><circle cx="16.5" cy="13.8" r="1.1" fill="currentColor"/></symbol>
+  <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13.5" cy="4.5" r="2" fill="currentColor"/><path d="M10 21l2.2-6.5 2.8 2.5V21M8 12.5l2.5-4.5 4 1 2 3.5M12.5 9l-.8 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<header class="bar">
+  <button id="backBtn" class="bar-btn" hidden aria-label="Retour"><svg><use href="#i-back"/></svg></button>
+  <h1 id="title" class="bar-title"></h1>
+  <button id="settingsBtn" class="bar-btn end" aria-label="Réglages"><svg><use href="#i-gear"/></svg></button>
 </header>
 
 <!-- ÉCRAN 1 : QUESTIONS -->
 <main id="screen-form" class="screen">
+  <div class="brand">
+    <img src="icons/logo.svg" alt="" width="52" height="52">
+    <div>
+      <p class="brand-name">Balise</p>
+      <p class="brand-line">Des parcours balisés autour de toi.</p>
+    </div>
+  </div>
+
   <form id="form" autocomplete="off">
-    <section class="card">
-      <h2>1. Départ</h2>
-      <div class="row">
-        <button type="button" id="geoBtn" class="btn secondary">📍 Ma position</button>
-        <span id="originLabel" class="muted">Aucun lieu choisi</span>
-      </div>
+    <h2 class="q">Où pars-tu ?</h2>
+    <div class="group">
       <div id="favs" class="chips"></div>
       <div class="search-wrap">
-        <input id="placeInput" type="search" placeholder="…ou tape un lieu (ex. Lans-en-Vercors)" enterkeyhint="search">
+        <svg class="search-ico"><use href="#i-pin"/></svg>
+        <input id="placeInput" type="search" placeholder="Une ville, un col, un parking…" enterkeyhint="search" aria-label="Lieu de départ">
         <ul id="placeSuggest" class="suggest" hidden></ul>
       </div>
-    </section>
+      <div class="row between">
+        <span id="originLabel" class="origin">Choisis un point de départ</span>
+        <button type="button" id="geoBtn" class="link-btn"><svg><use href="#i-locate"/></svg>Ma position</button>
+      </div>
+    </div>
 
-    <section class="card">
-      <h2>2. Comment tu y vas ?</h2>
+    <h2 class="q">Comment tu y vas ?</h2>
+    <div class="group">
       <div class="seg" data-name="access">
-        <button type="button" data-v="car" class="on">🚗 Voiture</button>
-        <button type="button" data-v="foot">👟 À pied</button>
+        <button type="button" data-v="car" class="on">En voiture</button>
+        <button type="button" data-v="foot">À pied</button>
       </div>
-      <div data-show="access=car">
-        <label>Trajet en voiture : <b>jusqu’à <output id="driveOut">45</output> min</b>
-          <input type="range" id="driveMax" min="10" max="90" step="5" value="45"></label>
-      </div>
-      <div data-show="access=foot" hidden>
-        <label>Départ à moins de : <b><output id="walkOut">2</output> km</b>
-          <input type="range" id="walkMax" min="0.5" max="5" step="0.5" value="2"></label>
-      </div>
-    </section>
+      <label class="slider" data-show="access=car">
+        <span class="slider-head"><span>Trajet</span><b>jusqu’à <output id="driveOut">45</output> min</b></span>
+        <input type="range" id="driveMax" min="10" max="90" step="5" value="45">
+      </label>
+      <label class="slider" data-show="access=foot" hidden>
+        <span class="slider-head"><span>Départ à moins de</span><b><output id="walkOut">2</output> km</b></span>
+        <input type="range" id="walkMax" min="0.5" max="5" step="0.5" value="2">
+      </label>
+    </div>
 
-    <section class="card">
-      <h2>3. Durée ou distance</h2>
+    <h2 class="q">Quelle sortie ?</h2>
+    <div class="group">
       <div class="seg" data-name="goal">
-        <button type="button" data-v="time" class="on">⏱ Durée</button>
-        <button type="button" data-v="dist">📏 Distance</button>
+        <button type="button" data-v="time" class="on">Durée</button>
+        <button type="button" data-v="dist">Distance</button>
       </div>
-      <label data-show="goal=time">Durée : <b><output id="timeOut">2 h 00</output></b>
-        <input type="range" id="timeTarget" min="30" max="360" step="15" value="120"></label>
-      <label data-show="goal=dist" hidden>Distance : <b><output id="distOut">20</output> km</b>
-        <input type="range" id="distTarget" min="5" max="50" step="1" value="20"></label>
-      <p class="hint">Tolérance ±20 %.</p>
-    </section>
-
-    <section class="card">
-      <h2>4. Format</h2>
+      <label class="slider" data-show="goal=time">
+        <span class="slider-head"><span>Environ</span><b><output id="timeOut">2 h 00</output></b></span>
+        <input type="range" id="timeTarget" min="30" max="360" step="15" value="120">
+      </label>
+      <label class="slider" data-show="goal=dist" hidden>
+        <span class="slider-head"><span>Environ</span><b><output id="distOut">20</output> km</b></span>
+        <input type="range" id="distTarget" min="5" max="50" step="1" value="20">
+      </label>
       <div class="seg" data-name="shape">
-        <button type="button" data-v="any" class="on">Indifférent</button>
-        <button type="button" data-v="loop">🔁 Boucle</button>
-        <button type="button" data-v="oab">↔︎ Aller-retour</button>
+        <button type="button" data-v="any" class="on">Peu importe</button>
+        <button type="button" data-v="loop">Boucle</button>
+        <button type="button" data-v="oab">Aller-retour</button>
       </div>
-    </section>
+    </div>
 
-    <section class="card">
-      <h2>5. Dénivelé positif</h2>
-      <div class="row two">
-        <label>entre <input type="number" id="dplusMin" inputmode="numeric" value="0" min="0" step="50"> m</label>
-        <label>et <input type="number" id="dplusMax" inputmode="numeric" value="1500" min="0" step="50"> m</label>
+    <h2 class="q">Dénivelé et terrain</h2>
+    <div class="group">
+      <div class="range-pair">
+        <label>D+ minimum<input type="number" id="dplusMin" inputmode="numeric" value="0" min="0" step="50"><span>m</span></label>
+        <label>D+ maximum<input type="number" id="dplusMax" inputmode="numeric" value="1500" min="0" step="50"><span>m</span></label>
       </div>
-    </section>
-
-    <section class="card">
-      <h2>6. Terrain</h2>
       <div class="seg" data-name="terrain">
-        <button type="button" data-v="any" class="on">Indifférent</button>
+        <button type="button" data-v="any" class="on">Tout terrain</button>
         <button type="button" data-v="smooth">Roulant</button>
         <button type="button" data-v="tech">Technique</button>
       </div>
-    </section>
+    </div>
 
-    <button type="submit" id="searchBtn" class="btn primary big">Chercher des parcours</button>
-    <p class="hint center">Les parcours proviennent de sources ouvertes (OpenStreetMap, Départements de l'Isère et de l'Ain, parcs naturels). Aucun parcours n'est garanti ouvert : vérifie toujours sur place.</p>
+    <p class="fineprint">Itinéraires issus de sources ouvertes : OpenStreetMap, départements de l’Isère et de l’Ain, parcs naturels. Balise ne garantit jamais qu’un parcours est ouvert : vérifie toujours sur place.</p>
+    <div class="cta-dock"><button type="submit" id="searchBtn" class="btn primary">Trouver un parcours</button></div>
   </form>
 </main>
 
 <!-- ÉCRAN 2 : RÉSULTATS -->
 <main id="screen-results" class="screen" hidden>
   <div id="progress" class="progress" hidden><div class="spinner"></div><span id="progressText">Recherche…</span></div>
-  <div id="resultsSummary" class="muted pad"></div>
-  <ul id="results" class="results"></ul>
-  <div id="seeAlso" class="card"></div>
+  <div id="resultsSummary" class="summary"></div>
+  <ul id="results" class="feed"></ul>
+  <section id="seeAlso" class="group links-group"></section>
 </main>
 
 <!-- ÉCRAN 3 : DÉTAIL -->
-<main id="screen-detail" class="screen" hidden>
+<main id="screen-detail" class="screen detail-screen" hidden>
   <div id="mapWrap">
     <div id="map"></div>
     <div id="map3d" hidden></div>
     <div class="view-toggle"><button type="button" data-v="2d" class="on">Carte</button><button type="button" data-v="3d">3D</button></div>
-    <div id="ctrl3d" class="ctrl3d" hidden><button type="button" id="flyBtn">▶ Survol</button><button type="button" id="baseBtn">Topo</button></div>
+    <div id="ctrl3d" class="ctrl3d" hidden><button type="button" id="flyBtn">Survoler</button><button type="button" id="baseBtn">Topo</button></div>
   </div>
-  <div id="detail" class="pad"></div>
+  <div id="detail" class="detail"></div>
 </main>
 
 <!-- RÉGLAGES -->
 <dialog id="settings">
   <form method="dialog" class="settings">
     <h2>Réglages</h2>
-    <label>Allure de référence (min:s par km)
-      <input id="paceInput" type="text" inputmode="numeric" pattern="\d{1,2}:\d{2}" value="6:40"></label>
-    <label>…sur un terrain à environ (m D+ par km)
-      <input id="refDplusInput" type="number" inputmode="numeric" value="29" min="0" max="150"></label>
-    <p class="hint">Par défaut : TLA Le Passipla, 21 km et 600 m D+ en 2 h 20, soit 6:40/km pour ~29 m D+/km. La durée estimée utilise les « kilomètres-effort » (1 km + 100 m D+ = 2 km-effort), calés sur cette référence.</p>
-    <label class="check"><input id="osmChk" type="checkbox" checked> Source OpenStreetMap (sentiers balisés)</label>
-    <label class="check"><input id="pdesiChk" type="checkbox" checked> Source Département de l'Isère (parcours trail officiels)</label>
-    <label class="check"><input id="geotrekChk" type="checkbox" checked> Source Geotrek (Écrins, Haut-Jura)</label>
-    <label class="check"><input id="ainChk" type="checkbox" checked> Source Département de l'Ain (PDIPR)</label>
-    <button class="btn secondary" id="clearCache" type="button">Vider le cache des données</button>
-    <div class="row end"><button class="btn primary" value="ok">OK</button></div>
-    <p class="hint">Données : © contributeurs OpenStreetMap (ODbL) · Département de l'Isère (Licence Ouverte 2.0) · Parcs des Écrins et du Haut-Jura · Département de l'Ain (Licence Ouverte 2.0) · IGN Géoplateforme · Terrain Tiles AWS · IGN Géoplateforme · Open-Meteo.</p>
+    <div class="group">
+      <label class="field">Allure de référence<input id="paceInput" type="text" inputmode="numeric" pattern="\d{1,2}:\d{2}" value="6:40"><span>/km</span></label>
+      <label class="field">Sur un terrain à<input id="refDplusInput" type="number" inputmode="numeric" value="29" min="0" max="150"><span>m D+/km</span></label>
+    </div>
+    <p class="fineprint">Par défaut : TLA Le Passipla, 21 km et 600 m D+ en 2 h 20. Le temps estimé compte 100 m de D+ comme 1 km de plat, calé sur cette référence.</p>
+    <h3>Sources</h3>
+    <div class="group">
+      <label class="toggle"><span>OpenStreetMap</span><input id="osmChk" type="checkbox" checked></label>
+      <label class="toggle"><span>Isère — parcours trail</span><input id="pdesiChk" type="checkbox" checked></label>
+      <label class="toggle"><span>Parcs (Écrins, Haut-Jura)</span><input id="geotrekChk" type="checkbox" checked></label>
+      <label class="toggle"><span>Ain — itinéraires PDIPR</span><input id="ainChk" type="checkbox" checked></label>
+    </div>
+    <button class="btn plain" id="clearCache" type="button">Vider le cache</button>
+    <button class="btn primary" value="ok">Terminé</button>
+    <p class="fineprint">© contributeurs OpenStreetMap (ODbL) · Départements de l’Isère et de l’Ain, Parc national des Écrins (Licence Ouverte 2.0) · PNR du Haut-Jura · IGN Géoplateforme · Terrain Tiles (AWS) · Open-Meteo.</p>
   </form>
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="core.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="core.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

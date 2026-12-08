@@ -1,4 +1,4 @@
-/* Trouve ton trail — application web (PWA) sans serveur.
+/* Balise — application web (PWA) sans serveur.
    1. Base précalculée (data/*.json, reconstruite chaque semaine par GitHub Actions)
       pour les zones favorites : chargement quasi instantané, D+ et profils déjà calculés.
    2. Hors de ces zones : interrogation directe des sources ouvertes.
@@ -336,10 +336,10 @@ async function runSearch() {
   progress(null);
 
   const secs = ((performance.now() - t0) / 1000).toFixed(1).replace('.', ',');
-  const srcNote = db.zones.length ? `Base locale : ${db.zones.map(z => z.name.split(' —')[0]).join(', ')} (mise à jour ${new Date(db.zones[0].builtAt).toLocaleDateString('fr-FR')})${db.covered ? '' : ' + sources en direct'}.` : 'Sources interrogées en direct.';
-  $('#resultsSummary').innerHTML = `${S.results.length} parcours retenus sur ${all.length} itinéraires autour de ${esc(S.origin.label)} — ${secs} s.<br><span class="small">${esc(srcNote)}</span>` +
-    (notes.length ? `<div class="warn small">${notes.map(esc).join('<br>')}</div>` : '') +
-    (S.results.length ? '' : `<p>Aucun parcours ne correspond. Essaie d'allonger le trajet max, d'élargir la plage de D+ ou le format « Indifférent ».</p>`);
+  const srcNote = db.zones.length ? `Base locale ${db.zones.map(z => z.name.split(' —')[0]).join(', ')}, mise à jour le ${new Date(db.zones[0].builtAt).toLocaleDateString('fr-FR')}${db.covered ? '' : ', complétée en direct'}.` : 'Sources interrogées en direct.';
+  $('#resultsSummary').innerHTML = `<b>${S.results.length ? S.results.length + ' parcours' : 'Aucun parcours'}</b>autour de ${esc(S.origin.label)}, parmi ${all.length} itinéraires examinés en ${secs} s. ${esc(srcNote)}` +
+    (notes.length ? `<div class="notice">${notes.map(esc).join('<br>')}</div>` : '') +
+    (S.results.length ? '' : `<div class="notice">Rien ne correspond à tous tes critères. Allonge le trajet, élargis la plage de D+ ou choisis « Peu importe » pour le format.</div>`);
   renderResults();
   if (ans.access === 'car') for (const c of S.results) { if (gen !== S.gen) return; try { c.drive = await driveRoute(S.origin, c.startPt); } catch { c.drive = null; } updateCard(c); }
 }
@@ -362,25 +362,25 @@ function confidence(c) {
 }
 function runnability(c) {
   const s = c.route.stats;
-  if (c.route.source === 'pdesi') return { label: 'Courable (parcours trail officiel)', cls: 'ok' };
-  if (c.route.runnable) return { label: 'Courable (fiche « trail » du parc)', cls: 'ok' };
-  if (!s) return { label: 'Courabilité non renseignée (fiche de randonnée)', cls: 'mid' };
-  if (s.partial) return { label: `Courabilité non renseignée (bitume ${Math.round(s.paved * 100)} %)`, cls: 'mid' };
-  if (s.alpine > 0.15) return { label: 'Peu courable : passages alpins sur ' + Math.round(s.alpine * 100) + ' %', cls: 'bad' };
-  if (s.alpine > 0) return { label: 'Courable avec passages exposés à marcher', cls: 'mid' };
-  if (s.technical > 0.4) return { label: 'Courable, très technique', cls: 'mid' };
-  return { label: 'Courable', cls: 'ok' };
+  if (c.route.source === 'pdesi') return { label: 'Courable : parcours trail officiel', short: 'Parcours trail', cls: 'ok' };
+  if (c.route.runnable) return { label: 'Courable : fiche trail du parc', short: 'Fiche trail', cls: 'ok' };
+  if (!s) return { label: 'Courabilité non renseignée (fiche de randonnée)', short: 'À vérifier', cls: 'mid' };
+  if (s.partial) return { label: `Courabilité non renseignée (bitume ${Math.round(s.paved * 100)} %)`, short: 'À vérifier', cls: 'mid' };
+  if (s.alpine > 0.15) return { label: 'Peu courable : passages alpins sur ' + Math.round(s.alpine * 100) + ' %', short: 'Peu courable', cls: 'bad' };
+  if (s.alpine > 0) return { label: 'Courable, passages exposés à marcher', short: 'Passages exposés', cls: 'mid' };
+  if (s.technical > 0.4) return { label: 'Courable, très technique', short: 'Très technique', cls: 'mid' };
+  return { label: 'Courable', short: 'Courable', cls: 'ok' };
 }
 const terrainLabel = t => ({ smooth: 'Roulant', tech: 'Technique', mixed: 'Mixte', trail: 'Sentier trail', unknown: 'Terrain non renseigné' }[t] || t);
 function warnings(c) {
   const w = [], m = new Date().getMonth() + 1;
-  if (c.maxAlt != null && c.maxAlt > 1000 && (m >= 11 || m <= 4)) w.push(`❄️ Point haut à ${Math.round(c.maxAlt)} m : neige ou verglas probables en cette saison.`);
-  if (c.route.snowNote) w.push('❄️ ' + c.route.snowNote);
-  if (m >= 9 || m <= 2) w.push('🦌 Saison de chasse : battues possibles (souvent mercredi et week-end), suis les panneaux.');
-  if (c.route.stats?.priv > 0) w.push(`🚧 ${Math.max(1, Math.round(c.route.stats.priv * 100))} % du tracé sur des voies marquées privées ou interdites dans OSM.`);
-  if (c.route.stats?.alpine > 0) w.push('⛰️ Passages de montagne exigeants (échelle CAS T3 ou plus).');
-  if (c.route.fragmented) w.push('🧩 Le tracé est fragmenté dans la source : certaines portions peuvent manquer.');
-  if (c.course.truncated) w.push(`↩️ Aller-retour : demi-tour au km ${(c.course.turnAt / 1000).toFixed(1).replace('.', ',')} de l’itinéraire.`);
+  if (c.maxAlt != null && c.maxAlt > 1000 && (m >= 11 || m <= 4)) w.push(`Point haut à ${Math.round(c.maxAlt)} m : neige ou verglas probables en cette saison.`);
+  if (c.route.snowNote) w.push(c.route.snowNote);
+  if (m >= 9 || m <= 2) w.push('Saison de chasse : battues possibles, souvent le mercredi et le week-end. Suis les panneaux.');
+  if (c.route.stats?.priv > 0) w.push(`${Math.max(1, Math.round(c.route.stats.priv * 100))} % du tracé passe sur des voies marquées privées ou interdites dans OSM.`);
+  if (c.route.stats?.alpine > 0) w.push('Passages de montagne exigeants (échelle CAS T3 ou plus).');
+  if (c.route.fragmented) w.push('Le tracé est fragmenté dans la source : certaines portions peuvent manquer.');
+  if (c.course.truncated) w.push(`Aller-retour : demi-tour au km ${(c.course.turnAt / 1000).toFixed(1).replace('.', ',')} de l’itinéraire.`);
   return w;
 }
 
@@ -388,38 +388,51 @@ function warnings(c) {
 function showScreen(name) {
   for (const s of ['form', 'results', 'detail']) $('#screen-' + s).hidden = s !== name;
   $('#backBtn').hidden = name === 'form';
-  $('#title').textContent = name === 'detail' ? 'Parcours' : name === 'results' ? 'Résultats' : 'Trouve ton trail';
+  $('#title').textContent = name === 'detail' ? (current?.route.name || '') : name === 'results' ? 'Parcours' : '';
   if (name !== 'detail') stopFly();
   window.scrollTo(0, 0);
 }
-const BADGE = { osm: 'OSM', pdesi: 'Isère', geotrek: 'Geotrek', ain: 'Ain' };
+
+const BADGE = { osm: 'OpenStreetMap', pdesi: 'Isère trail', geotrek: 'Parc', ain: 'Ain' };
 function renderResults() {
   const ul = $('#results'); ul.innerHTML = '';
-  S.results.forEach((c, idx) => { const li = document.createElement('li'); li.className = 'result'; li.id = 'card-' + idx; li.innerHTML = cardHTML(c); li.addEventListener('click', () => openDetail(idx)); ul.appendChild(li); });
+  S.results.forEach((c, idx) => { const li = document.createElement('li'); li.className = 'card'; li.id = 'card-' + idx; li.tabIndex = 0; li.innerHTML = cardHTML(c);
+    li.addEventListener('click', () => openDetail(idx)); li.addEventListener('keydown', e => { if (e.key === 'Enter') openDetail(idx); }); ul.appendChild(li); });
 }
+// vignette : silhouette du parcours, comme une miniature d'activité
+function thumbSVG(coords, size = 64) {
+  let a = [180, 90, -180, -90]; for (const p of coords) a = [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])];
+  const k = Math.cos(((a[1] + a[3]) / 2) * Math.PI / 180), w = (a[2] - a[0]) * k || 1e-6, h = (a[3] - a[1]) || 1e-6, pad = 9, sc = (size - 2 * pad) / Math.max(w, h);
+  const ox = (size - w * sc) / 2, oy = (size - h * sc) / 2, step = Math.max(1, Math.floor(coords.length / 120));
+  const pts = coords.filter((_, i) => i % step === 0 || i === coords.length - 1).map(p => [ox + (p[0] - a[0]) * k * sc, size - oy - (p[1] - a[1]) * sc]);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
+  return `<svg class="thumb" viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="#E4002B" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${pts[0][0].toFixed(1)}" cy="${pts[0][1].toFixed(1)}" r="3.2" fill="#1F8A47" stroke="#fff" stroke-width="1.5"/></svg>`;
+}
+function statsHTML(c) {
+  const km = (c.km).toFixed(c.km < 10 ? 1 : 0).replace('.', ','), t = Math.round(c.timeMin), h = Math.floor(t / 60), mn = String(t % 60).padStart(2, '0');
+  return `<div class="stats"><div class="stat"><b>${km}<small>km</small></b><span>Distance</span></div><div class="stat"><b>${Math.round(c.dplus)}<small>m</small></b><span>Dénivelé +</span></div><div class="stat"><b>${h ? `${h}h${mn}` : `${t}<small>min</small>`}</b><span>Temps estimé</span></div></div>`;
+}
+const dots = n => `<span class="dots" aria-label="Fiabilité ${n} sur 3">${[0, 1, 2].map(i => `<i class="${i < n ? 'f' : ''}"></i>`).join('')}</span>`;
+
 function cardHTML(c) {
-  const ru = runnability(c), kind = c.course.kind === 'loop' ? '🔁 Boucle' : '↔︎ Aller-retour';
-  const access = S.answers.access === 'car' ? (c.drive ? `🚗 ${Math.round(c.drive.min)} min` : '🚗 calcul…') : `👟 départ à ${fmtKm(c.course.startDist)}`;
-  return `<div class="r-head"><b>${esc(c.route.name)}</b><span class="badge src-${c.route.source}">${BADGE[c.route.source] || ''}</span></div>
-  <div class="r-stats"><span>${fmtKm(c.km * 1000)}</span><span>${Math.round(c.dplus)} m D+</span><span>⏱ ${fmtDur(c.timeMin)}</span><span>${kind}</span></div>
-  <div class="r-meta"><span>${access}</span><span>${terrainLabel(c.terrain)}</span><span class="conf conf-${c.conf.score}">Confiance ${c.conf.level.toLowerCase()}</span></div>
-  <div class="r-run ${ru.cls}">${esc(ru.label)}</div>`;
+  const ru = runnability(c), kind = c.course.kind === 'loop' ? 'Boucle' : 'Aller-retour';
+  const access = S.answers.access === 'car' ? `<span><svg class="ico"><use href="#i-car"/></svg>${c.drive ? Math.round(c.drive.min) + ' min' : '…'}</span>` : `<span><svg class="ico"><use href="#i-walk"/></svg>${fmtKm(c.course.startDist)}</span>`;
+  return `<div class="card-top">${thumbSVG(c.course.out)}<div><p class="card-name">${esc(c.route.name)}</p><p class="card-sub">${access}<span>${kind}</span><span>${terrainLabel(c.terrain)}</span></p></div></div>
+  ${statsHTML(c)}
+  <div class="card-foot"><span class="pill ${ru.cls}">${esc(ru.short)}</span><span class="pill">${dots(c.conf.score)}Fiabilité ${c.conf.level.toLowerCase()}</span><span class="src">${BADGE[c.route.source] || ''}</span></div>`;
 }
+
 function updateCard(c) { const el = $('#card-' + S.results.indexOf(c)); if (el) el.innerHTML = cardHTML(c); }
 function renderSeeAlso() {
   const o = S.origin;
-  $('#seeAlso').innerHTML = `<h2>Voir aussi (liens externes)</h2>
-  <p class="hint">Ces sites n’ont pas d’accès ouvert pour une application : ils ne sont pas interrogés automatiquement.</p>
-  <div class="links">
-   <a target="_blank" rel="noopener" href="https://hiking.waymarkedtrails.org/#?map=12/${o.lat.toFixed(4)}/${o.lon.toFixed(4)}">Waymarked Trails (carte des sentiers balisés)</a>
+  $('#seeAlso').innerHTML = `<h2>Ailleurs</h2><p>Ces sites n’ouvrent pas leurs données : Balise n’y cherche pas, mais tu peux y jeter un œil.</p>
+   <a target="_blank" rel="noopener" href="https://hiking.waymarkedtrails.org/#?map=12/${o.lat.toFixed(4)}/${o.lon.toFixed(4)}">Carte des sentiers balisés</a>
    <a target="_blank" rel="noopener" href="https://isereoutdoor.fr/">Isère Outdoor</a>
    <a target="_blank" rel="noopener" href="https://rando.parc-du-vercors.fr/">Vercors Rando</a>
    <a target="_blank" rel="noopener" href="https://randonature.parc-haut-jura.fr/">Rando Nature Haut-Jura</a>
    <a target="_blank" rel="noopener" href="https://www.visorando.com/">Visorando</a>
    <a target="_blank" rel="noopener" href="https://www.komoot.com/fr-fr/discover">Komoot</a>
-   <a target="_blank" rel="noopener" href="https://fr.wikiloc.com/">Wikiloc</a>
-   <a target="_blank" rel="noopener" href="https://www.outdooractive.com/fr/">Outdooractive</a>
-  </div>`;
+   <a target="_blank" rel="noopener" href="https://fr.wikiloc.com/">Wikiloc</a>`;
 }
 
 // ---------------------------------------------------------------- carte 2D (Leaflet)
@@ -472,8 +485,8 @@ async function show3D(c) {
           { id: 'ortho', type: 'raster', source: 'ortho' },
           { id: 'topo', type: 'raster', source: 'topo', layout: { visibility: 'none' } },
           { id: 'route-casing', type: 'line', source: 'route', filter: ['==', '$type', 'LineString'], paint: { 'line-color': '#fff', 'line-width': 7, 'line-opacity': 0.8 }, layout: { 'line-join': 'round', 'line-cap': 'round' } },
-          { id: 'route', type: 'line', source: 'route', filter: ['==', '$type', 'LineString'], paint: { 'line-color': '#d9480f', 'line-width': 4 }, layout: { 'line-join': 'round', 'line-cap': 'round' } },
-          { id: 'start', type: 'circle', source: 'route', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 8, 'circle-color': '#2b8a3e', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
+          { id: 'route', type: 'line', source: 'route', filter: ['==', '$type', 'LineString'], paint: { 'line-color': '#E4002B', 'line-width': 4 }, layout: { 'line-join': 'round', 'line-cap': 'round' } },
+          { id: 'start', type: 'circle', source: 'route', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 8, 'circle-color': '#1F8A47', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
           { id: 'runner', type: 'circle', source: 'runner', paint: { 'circle-radius': 7, 'circle-color': '#1c7ed6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
         ],
         terrain: { source: 'dem', exaggeration: EXAG },
@@ -507,7 +520,7 @@ function startFly() {
   const PL = prof.length ? prof[prof.length - 1].d : 1;
   const eleAt = s => { if (!prof.length) return 0; const d = s / L * PL; let i = 0; while (i < prof.length - 2 && prof[i + 1].d < d) i++; const a = prof[i], b = prof[i + 1] || a, f = b.d > a.d ? (d - a.d) / (b.d - a.d) : 0; return a.e + (b.e - a.e) * Math.max(0, Math.min(1, f)); };
   let t0 = null, brg = bearing(at(0), at(Math.min(L, 400)));
-  $('#flyBtn').textContent = '■ Stop';
+  $('#flyBtn').textContent = 'Arrêter';
   const step = ts => {
     if (!fly) return; t0 ??= ts;
     const k = Math.min(1, (ts - t0) / dur), s = k * L, p = at(s), ahead = at(Math.min(L, s + 400));
@@ -523,7 +536,7 @@ function startFly() {
   };
   fly = { raf: requestAnimationFrame(step) };
 }
-function stopFly() { if (fly) { cancelAnimationFrame(fly.raf); fly = null; } const b = $('#flyBtn'); if (b) b.textContent = '▶ Survol'; }
+function stopFly() { if (fly) { cancelAnimationFrame(fly.raf); fly = null; } const b = $('#flyBtn'); if (b) b.textContent = 'Survoler'; }
 
 // ---------------------------------------------------------------- détail
 async function openDetail(idx) {
@@ -532,9 +545,9 @@ async function openDetail(idx) {
   const map = ensureMap(); setTimeout(() => map.invalidateSize(), 50);
   mapLayers.forEach(l => map.removeLayer(l)); mapLayers = [];
   const ll = p => [p[1], p[0]];
-  const course = L.polyline(c.course.out.map(ll), { color: '#d9480f', weight: 5, opacity: 0.9 }).addTo(map); mapLayers.push(course);
-  mapLayers.push(L.circleMarker(ll(c.startPt), { radius: 9, color: '#fff', weight: 3, fillColor: '#2b8a3e', fillOpacity: 1 }).addTo(map).bindTooltip('Départ'));
-  if (c.course.kind === 'oab') mapLayers.push(L.circleMarker(ll(c.course.oneWay[c.course.oneWay.length - 1]), { radius: 7, color: '#fff', weight: 2, fillColor: '#d9480f', fillOpacity: 1 }).addTo(map).bindTooltip('Demi-tour'));
+  const course = L.polyline(c.course.out.map(ll), { color: '#E4002B', weight: 5, opacity: 0.95 }).addTo(map); mapLayers.push(course);
+  mapLayers.push(L.circleMarker(ll(c.startPt), { radius: 9, color: '#fff', weight: 3, fillColor: '#1F8A47', fillOpacity: 1 }).addTo(map).bindTooltip('Départ'));
+  if (c.course.kind === 'oab') mapLayers.push(L.circleMarker(ll(c.course.oneWay[c.course.oneWay.length - 1]), { radius: 7, color: '#fff', weight: 2, fillColor: '#E4002B', fillOpacity: 1 }).addTo(map).bindTooltip('Demi-tour'));
   mapLayers.push(L.circleMarker([S.origin.lat, S.origin.lon], { radius: 6, color: '#1c7ed6', fillOpacity: 1 }).addTo(map).bindTooltip('Toi'));
   map.fitBounds(course.getBounds(), { padding: [20, 20] });
   renderDetail(c);
@@ -551,40 +564,54 @@ function profileSVG(c) {
   let prof = c.profileOneWay; if (!prof?.length) return '';
   if (c.course.kind === 'oab') { const Lm = prof[prof.length - 1].d; prof = prof.concat(prof.slice(0, -1).reverse().map(p => ({ ...p, d: 2 * Lm - p.d }))); }
   const pts = prof.filter(p => p.e != null); if (pts.length < 2) return '';
-  const W = 340, H = 110, P = 26, maxD = pts[pts.length - 1].d, minE = Math.min(...pts.map(p => p.e)), maxE = Math.max(...pts.map(p => p.e));
-  const x = d => P + (d / maxD) * (W - P - 6), y = e => H - 16 - ((e - minE) / Math.max(1, maxE - minE)) * (H - 30);
+  const W = 360, H = 120, P = 34, maxD = pts[pts.length - 1].d, minE = Math.min(...pts.map(p => p.e)), maxE = Math.max(...pts.map(p => p.e));
+  const x = d => P + (d / maxD) * (W - P - 4), y = e => H - 18 - ((e - minE) / Math.max(1, maxE - minE)) * (H - 30);
   const path = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.d).toFixed(1)},${y(p.e).toFixed(1)}`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" class="profile" role="img" aria-label="Profil altimétrique"><path d="${path}L${x(maxD)},${H - 16}L${x(0)},${H - 16}Z" fill="#ffd8a8" opacity=".7"/><path d="${path}" fill="none" stroke="#d9480f" stroke-width="2"/>
-   <text x="2" y="${y(maxE) + 4}" font-size="10">${Math.round(maxE)} m</text><text x="2" y="${H - 18}" font-size="10">${Math.round(minE)} m</text><text x="${W - 6}" y="${H - 3}" font-size="10" text-anchor="end">${fmtKm(maxD)}</text></svg>`;
+  return `<div class="profile-box"><svg viewBox="0 0 ${W} ${H}" class="profile" role="img" aria-label="Profil : de ${Math.round(minE)} à ${Math.round(maxE)} m sur ${fmtKm(maxD)}">
+   <line x1="${P}" x2="${W - 4}" y1="${y(maxE)}" y2="${y(maxE)}" stroke="#E5E5EA" stroke-dasharray="3 3"/><line x1="${P}" x2="${W - 4}" y1="${H - 18}" y2="${H - 18}" stroke="#E5E5EA"/>
+   <path d="${path}L${x(maxD)},${H - 18}L${x(0)},${H - 18}Z" fill="#FDE6EA"/><path d="${path}" fill="none" stroke="#E4002B" stroke-width="2" stroke-linejoin="round"/>
+   <text x="0" y="${y(maxE) + 4}" font-size="11">${Math.round(maxE)} m</text><text x="0" y="${H - 14}" font-size="11">${Math.round(minE)} m</text>
+   <text x="${P}" y="${H - 2}" font-size="11">0</text><text x="${W - 4}" y="${H - 2}" font-size="11" text-anchor="end">${fmtKm(maxD)}</text></svg></div>`;
 }
+
 function renderDetail(c) {
-  const ru = runnability(c), st = c.route.stats;
-  const drive = c.drive ? `🚗 ${Math.round(c.drive.min)} min de route${c.drive.endGap > 300 ? ` — le départ est à ~${fmtKm(c.drive.endGap)} à pied de la route la plus proche` : ''}` : S.answers.access === 'car' ? '🚗 Calcul du trajet…' : `👟 ${fmtKm(c.course.startDist)} à vol d’oiseau`;
+  const ru = runnability(c), st = c.route.stats, car = S.answers.access === 'car';
+  const drive = c.drive ? `${Math.round(c.drive.min)} min de route${c.drive.endGap > 300 ? `, puis ${fmtKm(c.drive.endGap)} à pied jusqu’au départ` : ''}` : car ? 'Calcul du trajet…' : `${fmtKm(c.course.startDist)} à vol d’oiseau`;
   const dest = `${c.startPt[1].toFixed(5)},${c.startPt[0].toFixed(5)}`;
-  const snow = c.snow ? `<li>❄️ Modèle Open-Meteo au point haut (${Math.round(c.maxAlt)} m) : ${c.snow.depth != null ? Math.round(c.snow.depth * 100) + ' cm de neige' : 'neige inconnue'}${c.snow.temp != null ? ', ' + Math.round(c.snow.temp) + ' °C' : ''}${c.snow.fall ? `, chutes prévues sur 3 jours : ${c.snow.fall.map(v => Math.round(v)).join(' / ')} cm` : ''}. Indicatif, ne remplace pas un bulletin.</li>` : '';
-  const surf = st && !st.partial ? `<p class="small">Revêtement (OSM) : bitume ${Math.round(st.paved * 100)} % · piste ${Math.round(st.track * 100)} % · sentier ${Math.round(st.path * 100)} % · technique ${Math.round(st.technical * 100)} %</p>` : '';
+  const snow = c.snow ? `<li>Neige modélisée au point haut (${Math.round(c.maxAlt)} m) : ${c.snow.depth != null ? Math.round(c.snow.depth * 100) + ' cm' : 'inconnue'}${c.snow.temp != null ? ', ' + Math.round(c.snow.temp) + ' °C' : ''}${c.snow.fall ? `. Chutes prévues sur 3 jours : ${c.snow.fall.map(v => Math.round(v)).join(' / ')} cm` : ''}. Source Open-Meteo, indicatif.</li>` : '';
+  const facts = [
+    ['Format', c.course.kind === 'loop' ? 'Boucle' : 'Aller-retour'],
+    ['Terrain', terrainLabel(c.terrain) + (st && !st.partial ? ` (sentier ${Math.round(st.path * 100)} %, piste ${Math.round(st.track * 100)} %, bitume ${Math.round(st.paved * 100)} %)` : '')],
+    ['Altitude', `${c.minAlt != null ? Math.round(c.minAlt) : '?'} à ${c.maxAlt != null ? Math.round(c.maxAlt) : '?'} m`],
+    ['Temps', `${fmtDur(c.timeMin * 0.92)} à ${fmtDur(c.timeMin * 1.1)} à ton allure (${fmtPace(S.settings.pace)}/km de référence)`],
+    ...(c.route.knownDplus && c.course.kind === 'loop' ? [['D+ annoncé', `${c.route.knownDplus} m par la source`]] : []),
+    ...(c.route.difficulty ? [['Difficulté', esc(c.route.difficulty)]] : []),
+  ];
   $('#detail').innerHTML = `
-   <h2>${esc(c.route.name)}</h2>
-   ${c.route.sub && c.route.sub !== c.route.name ? `<p class="muted">${esc(c.route.sub)}</p>` : ''}
-   <div class="r-stats big"><span>${fmtKm(c.km * 1000)}</span><span>${Math.round(c.dplus)} m D+</span><span>⏱ ${fmtDur(c.timeMin * 0.92)} – ${fmtDur(c.timeMin * 1.1)}</span></div>
-   <p class="small muted">${c.course.kind === 'loop' ? 'Boucle' : 'Aller-retour'} · ${terrainLabel(c.terrain)} · altitude ${c.minAlt != null ? Math.round(c.minAlt) : '?'}–${c.maxAlt != null ? Math.round(c.maxAlt) : '?'} m · allure ${fmtPace(S.settings.pace)}/km réf.${c.route.knownDplus && c.course.kind === 'loop' ? ` · D+ annoncé par la source : ${c.route.knownDplus} m` : ''}${c.route.difficulty ? ` · difficulté : ${esc(c.route.difficulty)}` : ''}</p>
-   ${profileSVG(c)}
-   <div class="r-run ${ru.cls}">${esc(ru.label)}</div>${surf}
-   <h3>Accès au départ</h3><p>${drive}</p>
-   <div class="row wrap">
-     <a class="btn secondary" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${dest}&dirflg=${S.answers.access === 'car' ? 'd' : 'w'}">Plans</a>
-     <a class="btn secondary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=${S.answers.access === 'car' ? 'driving' : 'walking'}">Google Maps</a>
+   <h2 class="title">${esc(c.route.name)}</h2>
+   <p class="lede">${c.route.sub && c.route.sub !== c.route.name ? esc(c.route.sub) : esc(c.route.sourceLabel)}</p>
+   ${statsHTML(c)}
+   <div class="card-foot" style="margin-top:10px"><span class="pill ${ru.cls}">${esc(ru.label)}</span></div>
+   <h3>Profil</h3>${profileSVG(c)}
+   <h3>Le parcours</h3>
+   <ul class="list">${facts.map(([k, v]) => `<li><span class="k">${k}</span><br>${v}</li>`).join('')}</ul>
+   <h3>Y aller</h3>
+   <ul class="list"><li>${esc(drive)}</li></ul>
+   <div class="btn-row">
+     <a class="btn plain" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${dest}&dirflg=${car ? 'd' : 'w'}">Ouvrir dans Plans</a>
+     <a class="btn plain" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=${car ? 'driving' : 'walking'}">Google Maps</a>
    </div>
-   <h3>Source et confiance : ${c.conf.level}</h3>
-   <p class="small">Source : <b>${esc(c.route.sourceLabel)}</b> (${esc(c.route.licence)})${c.route.fromDB ? ' · base locale' : ''}</p>
-   <ul class="small reasons">${c.conf.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-   <div class="row wrap">${(c.route.links || []).map(l => `<a class="btn ghost" target="_blank" rel="noopener" href="${esc(l.url)}">${esc(l.label)}</a>`).join('')}</div>
+   <h3>Fiabilité ${c.conf.level.toLowerCase()} ${dots(c.conf.score)}</h3>
+   <ul class="list">${c.conf.reasons.map(r => `<li class="${r.startsWith('✓') ? 'yes' : 'no'}">${esc(r.replace(/^[✓✗]\s*/, ''))}</li>`).join('')}
+     <li><span class="k">Source</span><br>${esc(c.route.sourceLabel)} — ${esc(c.route.licence)}</li></ul>
+   <div class="chiplinks">${(c.route.links || []).map(l => `<a target="_blank" rel="noopener" href="${esc(l.url)}">${esc(l.label)}</a>`).join('')}</div>
    <h3>Avant de partir</h3>
-   <ul class="warns">${warnings(c).map(w => `<li>${esc(w)}</li>`).join('')}${snow}
-     <li><b>Aucune garantie que ce parcours soit ouvert ou praticable.</b> Fermetures (arrêtés, travaux, coupes de bois, éboulements), neige, propriétés privées : vérifie sur place et respecte la signalisation.</li></ul>
-   <button id="gpxBtn" class="btn primary big">⬇︎ Exporter le GPX (Garmin)</button>
-   <p class="hint">Sur iPhone : « Partager » → Garmin Connect, ou « Enregistrer dans Fichiers » puis import sur connect.garmin.com → Entraînement → Parcours → Importer.</p>`;
+   <ul class="list warns">${warnings(c).map(w => `<li>${esc(w)}</li>`).join('')}${snow}
+     <li class="strong"><b>Rien ne garantit que ce parcours est ouvert.</b> Arrêtés, travaux, coupes de bois, éboulements, neige, propriétés privées : vérifie sur place et respecte la signalisation.</li></ul>
+   <button id="gpxBtn" class="btn primary gpx">Envoyer le GPX vers Garmin</button>
+   <p class="fineprint">Sur iPhone, choisis Garmin Connect dans le menu de partage, ou « Enregistrer dans Fichiers » puis importe-le sur connect.garmin.com, rubrique Parcours.</p>`;
   $('#gpxBtn').onclick = () => exportGPX(c);
+  $('#title').textContent = c.route.name;
 }
 
 // ================================================================ GPX
@@ -597,7 +624,7 @@ function gpxFor(c) {
   const name = esc(c.route.name);
   const trk = pts.map(p => `<trkpt lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}">${p[2] != null ? `<ele>${p[2].toFixed(1)}</ele>` : ''}</trkpt>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Trouve ton trail" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Balise" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata><name>${name}</name><desc>${esc(`${c.course.kind === 'loop' ? 'Boucle' : 'Aller-retour'} ${fmtKm(c.km * 1000)}, ${Math.round(c.dplus)} m D+. Source : ${c.route.sourceLabel} (${c.route.licence}). Aucune garantie d'ouverture : vérifier sur place.`)}</desc>
 <copyright author="${esc(c.route.licence)}"/></metadata>
 <trk><name>${name}</name><type>trail_running</type><trkseg>
@@ -606,7 +633,7 @@ ${trk}
 }
 async function exportGPX(c) {
   const xml = gpxFor(c);
-  const fname = (c.route.name || 'parcours').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 _-]+/g, ' ').trim().replace(/\s+/g, '_').slice(0, 60) + '.gpx';
+  const fname = 'Balise_' + (c.route.name || 'parcours').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 _-]+/g, ' ').trim().replace(/\s+/g, '_').slice(0, 60) + '.gpx';
   const file = new File([xml], fname, { type: 'application/gpx+xml' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: c.route.name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = fname; document.body.appendChild(a); a.click();
@@ -635,7 +662,7 @@ function syncOutputs() {
   $('#timeOut').value = fmtDur(+$('#timeTarget').value); $('#distOut').value = $('#distTarget').value;
 }
 function setOrigin(o) {
-  S.origin = o; $('#originLabel').textContent = '📌 ' + o.label;
+  S.origin = o; $('#originLabel').textContent = o.label; $('#originLabel').classList.add('set');
   $$('#favs button').forEach(b => b.classList.toggle('on', b.textContent === o.label));
   try { localStorage.setItem('tt-origin', JSON.stringify(o)); } catch {}
 }
@@ -665,7 +692,7 @@ function initForm() {
   });
   $('#form').addEventListener('submit', e => {
     e.preventDefault();
-    if (!S.origin) { alert('Choisis d’abord un point de départ (position, lieu favori ou lieu tapé).'); return; }
+    if (!S.origin) { alert('Choisis d’abord un point de départ : un favori, ta position ou un lieu.'); return; }
     S.answers = readAnswers();
     if (S.answers.dplusMin > S.answers.dplusMax) { alert('Le D+ minimum dépasse le maximum.'); return; }
     try { localStorage.setItem('tt-answers', JSON.stringify(S.answers)); } catch {}
@@ -689,7 +716,7 @@ function initForm() {
     for (const k of ['osm', 'pdesi', 'geotrek', 'ain']) S.settings[k] = $(`#${k}Chk`).checked;
     saveSettings();
   });
-  $('#clearCache').onclick = async () => { await cache.clear(); $('#clearCache').textContent = 'Cache vidé ✓'; };
+  $('#clearCache').onclick = async () => { await cache.clear(); $('#clearCache').textContent = 'Cache vidé'; };
 }
 
 initForm();

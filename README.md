@@ -1,4 +1,4 @@
-# Trouve ton trail — V2
+# Balise — trouve un parcours de trail balisé (V3)
 
 Application web installable sur l'iPhone. Elle pose 6 questions, puis cherche des itinéraires **déjà recensés** autour d'un point : OpenStreetMap partout en France, plus des sources officielles en Isère. Elle les filtre, calcule le D+ réel sur le modèle de terrain de l'IGN et estime la durée avec ton allure. Elle affiche le trajet jusqu'au départ, la source et un niveau de confiance, puis exporte le GPX pour Garmin.
 
