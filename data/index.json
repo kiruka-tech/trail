@@ -1,0 +1,89 @@
+{
+ "zones": [
+  {
+   "key": "grenoble",
+   "name": "Grenoble — Vercors, Chartreuse, Belledonne",
+   "lat": 45.18,
+   "lon": 5.76,
+   "r": 55,
+   "file": "data/grenoble.json",
+   "builtAt": "2026-12-08T15:14:16.870Z",
+   "count": 463,
+   "sources": {
+    "osm": {
+     "ok": true,
+     "n": 260
+    },
+    "pdesi": {
+     "ok": true,
+     "n": 67
+    },
+    "geotrek": {
+     "ok": true,
+     "n": 130
+    },
+    "ain": {
+     "ok": true,
+     "n": 6
+    }
+   }
+  },
+  {
+   "key": "chambery",
+   "name": "Chambéry — Bauges, Chartreuse nord, Épine",
+   "lat": 45.57,
+   "lon": 5.92,
+   "r": 45,
+   "file": "data/chambery.json",
+   "builtAt": "2026-12-08T15:23:27.354Z",
+   "count": 336,
+   "sources": {
+    "osm": {
+     "ok": true,
+     "n": 259
+    },
+    "pdesi": {
+     "ok": true,
+     "n": 9
+    },
+    "geotrek": {
+     "ok": true,
+     "n": 0
+    },
+    "ain": {
+     "ok": true,
+     "n": 68
+    }
+   }
+  },
+  {
+   "key": "hautjura",
+   "name": "Haut-Jura — Les Rousses, Longchaumois",
+   "lat": 46.47,
+   "lon": 6,
+   "r": 40,
+   "file": "data/hautjura.json",
+   "builtAt": "2026-12-08T15:33:57.302Z",
+   "count": 458,
+   "sources": {
+    "osm": {
+     "ok": true,
+     "n": 214
+    },
+    "pdesi": {
+     "ok": true,
+     "n": 0
+    },
+    "geotrek": {
+     "ok": true,
+     "n": 191
+    },
+    "ain": {
+     "ok": true,
+     "n": 53
+    }
+   }
+  }
+ ],
+ "builtAt": "2026-12-08T15:33:57.310Z"
+}
