@@ -41,7 +41,9 @@ function parsePace(s) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s).trim()); 
 function yearsSince(iso) { return iso ? (Date.now() - new Date(iso).getTime()) / (365.25 * 864e5) : null; }
 function makeThrottle(minIntervalMs) {
   let last = 0, chain = Promise.resolve();
-  return fn => { const p = chain.then(async () => { const w = last + minIntervalMs - Date.now(); if (w > 0) await sleep(w); last = Date.now(); }); chain = p.catch(() => {}); return p.then(fn); };
+  // alive() faux : la requête est abandonnée sans consommer de créneau (recherche remplacée par une nouvelle)
+  return (fn, alive) => { const p = chain.then(async () => { if (alive && !alive()) return false; const w = last + minIntervalMs - Date.now(); if (w > 0) await sleep(w); last = Date.now(); return true; });
+    chain = p.catch(() => {}); return p.then(ok => (ok ? fn() : Promise.reject(new Error('annulé')))); };
 }
 const ignThrottle = makeThrottle(260);
 async function fetchJSON(url, opts = {}, timeoutMs = 30000) {
@@ -177,12 +179,12 @@ async function driveRoute(o, dest) {
   }
   return r;
 }
-async function ignElevations(pts) {
+async function ignElevations(pts, alive) {
   const out = [];
   for (let i = 0; i < pts.length; i += 450) {
     const chunk = pts.slice(i, i + 450);
     const j = await ignThrottle(() => fetchJSON(`${CFG.ign}/altimetrie/1.0/calcul/alti/rest/elevation.json`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lon: chunk.map(p => p[0].toFixed(6)).join('|'), lat: chunk.map(p => p[1].toFixed(6)).join('|'), resource: 'ign_rge_alti_wld', zonly: 'true' }) }));
+      body: JSON.stringify({ lon: chunk.map(p => p[0].toFixed(6)).join('|'), lat: chunk.map(p => p[1].toFixed(6)).join('|'), resource: 'ign_rge_alti_wld', zonly: 'true' }) }), alive);
     out.push(...j.elevations.map(e => (e < -1000 ? null : e)));
   }
   return out;
@@ -285,7 +287,7 @@ async function evaluate(cands, ans, gen, live) {
     try {
       if (!c.route.prof && routeLine(c.route).every(p => p[2] != null)) c.route.prof = samplesEvery(routeLine(c.route), 50).map(p => p[2]);
       const prof = courseProfile(c.route, c.course);
-      if (prof.some(p => p.e == null)) { const e = await ignElevations(prof.map(p => [p.lon, p.lat])); prof.forEach((p, i) => p.e = e[i]); }
+      if (prof.some(p => p.e == null)) { const e = await ignElevations(prof.map(p => [p.lon, p.lat]), () => gen === S.gen); prof.forEach((p, i) => p.e = e[i]); }
       c.profileOneWay = prof;
       const { up, down } = dplusOf(prof.map(p => p.e));
       c.dplus = c.course.kind === 'oab' ? up + down : up;
@@ -403,7 +405,7 @@ function retraceRatio(line) {
   for (let i = 0; i < pts.length; i++) for (let j = i + 8; j < pts.length; j++) { if (hav(pts[i], pts[j]) < 25) { rep++; break; } }
   return pts.length ? rep / pts.length : 0;
 }
-async function ignLoop(start, wps, road, end = start) {
+async function ignLoop(start, wps, road, end = start, alive) {
   // 3 contraintes au plus (limite du service IGN)
   const C = road
     ? [{ constraintType: 'banned', key: 'nature', operator: '=', value: 'sentier' }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'chemin' },
@@ -412,7 +414,7 @@ async function ignLoop(start, wps, road, end = start) {
        { constraintType: 'banned', key: 'nature', operator: '=', value: 'route_a_2_chaussees' }];
   const f = p => `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
   const url = `${CFG.ign}/navigation/itineraire?resource=bdtopo-pgr&profile=pedestrian&optimization=shortest&start=${f(start)}&end=${f(end)}${wps.length ? '&intermediates=' + wps.map(f).join('|') : ''}&getSteps=true&waysAttributes=nature&geometryFormat=geojson&distanceUnit=meter&constraints=${C.map(c => encodeURIComponent(JSON.stringify(c))).join('|')}`;
-  const j = await ignThrottle(() => fetchJSON(url, {}, 30000));
+  const j = await ignThrottle(() => fetchJSON(url, {}, 30000), alive);
   const nat = {}; let tot = 0;
   for (const leg of j.portions || []) for (const stp of leg.steps || []) { const n = stp.attributes?.nature || 'Autre'; nat[n] = (nat[n] || 0) + (stp.distance || 0); tot += stp.distance || 0; }
   const share = k => tot ? (nat[k] || 0) / tot : 0;
@@ -421,7 +423,7 @@ async function ignLoop(start, wps, road, end = start) {
 }
 async function generateLoops(ans, gen, radiusKm) {
   const road = ans.mode === 'road';
-  $('#genSection').hidden = false; $('#genStatus').textContent = road ? 'Calcul de sorties sur route…' : 'Calcul de boucles sur les sentiers…';
+  $('#genSection').hidden = false; $('#genStatus').textContent = road ? 'Calcul de sorties courtes sur route…' : 'Calcul de boucles sur les sentiers…';
   const anchors = road ? [] : trailAnchors(S.pool || []);
   // départs : ta position ; en voiture et en trail, les départs des meilleurs parcours recensés (parkings, villages)
   const o = [S.origin.lon, S.origin.lat];
@@ -430,79 +432,79 @@ async function generateLoops(ans, gen, radiusKm) {
     const st = []; for (const c of S.results) { if (st.every(p => hav(p, c.startPt) > 3000)) st.push(c.startPt); if (st.length >= 2) break; }
     if (st.length) starts = st;
   }
-  // sur route : toujours au moins des sorties courtes (5 et 8 km), en plus des distances demandées
-  let targets = targetsOf(ans).slice(0, 2);
-  if (road) targets = [...new Set([...targets.map(t => Math.round(t)), 5, 8])].sort((a, b) => a - b).slice(0, 4);
-  const base0 = Math.random() * 360, bearings = road ? [0, 90, 180, 270] : [0, 90, 180, 270];
-  const jobs = [];
-  for (const s of starts) for (const km of targets) for (const b of bearings) jobs.push({ s, km, th: (base0 + b + km * 37) % 360 });
-  const chosen = jobs.slice(0, road ? 16 : 12);
-  const found = [];
-  const loopJob = async ({ s, km, th }) => {
-    let R = km * 1000 / (2 * Math.PI) * 0.78;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const center = offset(s, R, th);
-      let wps = [100, 180, 260].map(a => offset(center, R, th + 180 + a));
-      if (!road) wps = wps.map(w => snap(w, anchors, 700));
-      try {
-        const g = await ignLoop(s, wps, road);
-        const err = g.length / 1000 / km - 1;
-        if (Math.abs(err) > 0.2 && attempt === 0) { R *= km / (g.length / 1000); continue; }
-        if (road ? g.paved < 0.7 : g.path + g.track < 0.35) return;
-        g.retrace = retraceRatio(g.line);
-        if (g.retrace > (road ? 0.45 : 0.35)) return;
-        found.push({ g, s, th, km, loop: true });
-      } catch { }
-      return;
-    }
-  };
-  // secours sur route : allers-retours de 2,5 et 4 km dans plusieurs directions (toujours possible le long d'une rue)
-  const oabJobs = road ? [2.5, 4].flatMap(h => [0, 120, 240].map(b => ({ s: o, h, th: (base0 + b + 60) % 360 }))) : [];
-  const oabJob = async ({ s, h, th }) => {
-    try {
-      const g = await ignLoop(s, [], true, offset(s, h * 1000 * 0.85, th));
-      if (g.length < 1200 || g.paved < 0.6) return;
-      found.push({ g, s, th, km: (g.length * 2) / 1000, loop: false });
-    } catch { }
-  };
-  await Promise.all([...chosen.map(loopJob), ...oabJobs.map(oabJob)]);
-  if (gen !== S.gen) return;
-  const pool = found.map(({ g, s, th, loop }) => ({
-    uid: `gen-${ans.mode}-${loop ? 'b' : 'ar'}-${s[0].toFixed(3)},${s[1].toFixed(3)}-${Math.round(th)}-${Math.round(g.length)}`, source: 'balise', generated: true,
-    sourceLabel: 'Proposé par Balise',
-    name: loop ? `Boucle ${road ? 'sur route' : 'nature'} vers ${DIRS[Math.round(th / 45) % 8]}` : `Aller-retour sur route vers ${DIRS[Math.round(th / 45) % 8]}`,
-    sub: road ? 'Calculé sur les routes et rues revêtues (IGN BD TOPO)' : `Calculée sur ${Math.round((g.path + g.track) * 100)} % de sentiers et chemins (IGN BD TOPO)${anchors.length ? ', en s’appuyant sur les sentiers balisés connus' : ''}`,
-    line: g.line, isLoop: loop, naturalStart: true, fragmented: false, knownDplus: null, dataDate: new Date().toISOString(),
-    stats: { paved: +g.paved.toFixed(2), track: +g.track.toFixed(2), path: +g.path.toFixed(2), technical: 0, alpine: 0, priv: 0, tagged: 1, partial: true, terrain: g.paved > 0.6 ? 'smooth' : 'mixed' },
-    marked: false, links: [], licence: 'tracé calculé par Balise sur le réseau IGN BD TOPO (Licence Ouverte 2.0)',
-  }));
+  const base0 = Math.random() * 360, alive = () => gen === S.gen;
   // sur route, la plage 0–10 km est toujours acceptée en plus des plages cochées
-  const ansGen = road && ans.goal === 'dist' ? { ...ans, shape: 'any', ranges: [...ans.ranges, [0, 10]] } : road ? { ...ans, shape: 'any', goal: 'dist', ranges: [[0, 10], ...(ans.goal === 'time' ? [[0, 99]] : [])] } : ans;
-  const cands = pool.map(r => {
-    const tg = r.isLoop ? targetsOf(ansGen) : [r.line && lineLen(r.line) * 2 / 1000];
-    const c = buildCourse(r, ansGen, tg); return c && { route: r, course: c, km: c.lengthM / 1000, startPt: c.out[0] };
-  }).filter(Boolean);
-  let res = await evaluate(cands, ansGen, gen, false);
-  if (road && ans.goal === 'time') res = res.filter(c => Math.abs(c.timeMin - ans.time) <= ans.time * 0.25 || c.km <= 10);
-  // diversité : pas deux sorties de même départ et de longueur voisine ; boucles avant allers-retours
-  res.sort((a, b) => (b.route.isLoop - a.route.isLoop) || (b.score - a.score));
-  const kept = []; for (const c of res) if (kept.every(k => hav(k.startPt, c.startPt) > 500 || Math.abs(k.km - c.km) > 1.5)) kept.push(c);
-  // garantie route : au moins deux sorties de 0 à 10 km quand c'est possible
-  if (road) {
-    const short = kept.filter(c => c.km <= 10), long = kept.filter(c => c.km > 10);
-    res = [...short.slice(0, 3), ...long.slice(0, 3)];
-  } else res = kept.slice(0, 5);
-  res.sort((a, b) => a.km - b.km);
-  if (gen !== S.gen) return;
-  $('#genStatus').textContent = res.length
-    ? (road ? 'Sorties tracées par Balise sur des routes et rues réelles, jamais vérifiées sur le terrain : trottoirs, circulation et éclairage restent à juger sur place.' : 'Ces boucles n’existent dans aucun topo : Balise les a tracées sur des sentiers, chemins et routes réels, mais personne ne les a vérifiées sur le terrain.')
-    : 'Aucune sortie n’a pu être calculée ici (service IGN indisponible ou zone hors de France). Réessaie dans un instant.';
+  const ansGen = !road ? ans : ans.goal === 'dist' ? { ...ans, shape: 'any', ranges: [...ans.ranges, [0, 10]] } : { ...ans, shape: 'any', goal: 'dist', ranges: [[0, 99]] };
+
+  async function batch(targets, nBearings, withOab) {
+    const found = [];
+    const jobs = [];
+    for (const s of starts) for (const km of targets) for (let b = 0; b < nBearings; b++) jobs.push({ s, km, th: (base0 + b * 360 / nBearings + km * 37) % 360 });
+    const loopJob = async ({ s, km, th }) => {
+      let R = km * 1000 / (2 * Math.PI) * 0.78;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const center = offset(s, R, th);
+        let wps = [100, 180, 260].map(a => offset(center, R, th + 180 + a));
+        if (!road) wps = wps.map(w => snap(w, anchors, 700));
+        try {
+          const g = await ignLoop(s, wps, road, s, alive);
+          if (Math.abs(g.length / 1000 / km - 1) > 0.2 && attempt === 0) { R *= km / (g.length / 1000); continue; }
+          if (road ? g.paved < 0.7 : g.path + g.track < 0.35) return;
+          if (retraceRatio(g.line) > (road ? 0.45 : 0.35)) return;
+          found.push({ g, s, th, loop: true });
+        } catch { }
+        return;
+      }
+    };
+    // secours sur route : allers-retours de 2,5 et 4 km (toujours possible le long d'une rue)
+    const oab = withOab ? [2.5, 4].flatMap((h, k) => [0, 180].map(b => ({ s: o, h, th: (base0 + b + 60 + k * 90) % 360 }))) : [];
+    const oabJob = async ({ s, h, th }) => {
+      try { const g = await ignLoop(s, [], true, offset(s, h * 1000 * 0.85, th), alive); if (g.length >= 1200 && g.paved >= 0.6) found.push({ g, s, th, loop: false }); } catch { }
+    };
+    await Promise.all([...jobs.map(loopJob), ...oab.map(oabJob)]);
+    const pool = found.map(({ g, s, th, loop }) => ({
+      uid: `gen-${ans.mode}-${loop ? 'b' : 'ar'}-${s[0].toFixed(3)},${s[1].toFixed(3)}-${Math.round(th)}-${Math.round(g.length)}`, source: 'balise', generated: true,
+      sourceLabel: 'Proposé par Balise',
+      name: loop ? `Boucle ${road ? 'sur route' : 'nature'} vers ${DIRS[Math.round(th / 45) % 8]}` : `Aller-retour sur route vers ${DIRS[Math.round(th / 45) % 8]}`,
+      sub: road ? 'Calculé sur les routes et rues revêtues (IGN BD TOPO)' : `Calculée sur ${Math.round((g.path + g.track) * 100)} % de sentiers et chemins (IGN BD TOPO)${anchors.length ? ', en s’appuyant sur les sentiers balisés connus' : ''}`,
+      line: g.line, isLoop: loop, naturalStart: true, fragmented: false, knownDplus: null, dataDate: new Date().toISOString(),
+      stats: { paved: +g.paved.toFixed(2), track: +g.track.toFixed(2), path: +g.path.toFixed(2), technical: 0, alpine: 0, priv: 0, tagged: 1, partial: true, terrain: g.paved > 0.6 ? 'smooth' : 'mixed' },
+      marked: false, links: [], licence: 'tracé calculé par Balise sur le réseau IGN BD TOPO (Licence Ouverte 2.0)',
+    }));
+    const cands = pool.map(r => { const tg = r.isLoop ? targetsOf(ansGen) : [lineLen(r.line) * 2 / 1000];
+      const c = buildCourse(r, ansGen, tg); return c && { route: r, course: c, km: c.lengthM / 1000, startPt: c.out[0] }; }).filter(Boolean);
+    let res = await evaluate(cands, ansGen, gen, false);
+    if (road && ans.goal === 'time') res = res.filter(c => Math.abs(c.timeMin - ans.time) <= ans.time * 0.25 || c.km <= 10);
+    return res;
+  }
+
+  let all = [];
   const base = S.results.length;
-  S.results = S.results.concat(res);
-  const ul = $('#generated'); ul.innerHTML = '';
-  res.forEach((c, k) => { const idx = base + k; const li = document.createElement('li'); li.className = 'card'; li.id = 'card-' + idx; li.tabIndex = 0; li.innerHTML = cardHTML(c);
-    li.addEventListener('click', () => openDetail(idx)); ul.appendChild(li); });
-  if (ans.access === 'car') for (const c of res) { if (gen !== S.gen) return; try { c.drive = await driveRoute(S.origin, c.startPt); } catch { c.drive = null; } updateCard(c); }
+  const show = final => {
+    if (gen !== S.gen) return;
+    all.sort((a, b) => (b.route.isLoop - a.route.isLoop) || (b.score - a.score));
+    const kept = []; for (const c of all) if (kept.every(k => hav(k.startPt, c.startPt) > 500 || Math.abs(k.km - c.km) > 1.5)) kept.push(c);
+    let res = road ? [...kept.filter(c => c.km <= 10).slice(0, 3), ...kept.filter(c => c.km > 10).slice(0, 3)] : kept.slice(0, 5);
+    res.sort((a, b) => a.km - b.km);
+    S.results = S.results.slice(0, base).concat(res);
+    const ul = $('#generated'); ul.innerHTML = '';
+    res.forEach((c, k) => { const idx = base + k; const li = document.createElement('li'); li.className = 'card'; li.id = 'card-' + idx; li.tabIndex = 0; li.innerHTML = cardHTML(c);
+      li.addEventListener('click', () => openDetail(idx)); ul.appendChild(li); });
+    $('#genStatus').textContent = !res.length && final ? 'Aucune sortie n’a pu être calculée ici (service IGN indisponible ou zone hors de France). Réessaie dans un instant.'
+      : !final ? (road ? 'Sorties courtes prêtes. Calcul des sorties plus longues…' : 'Calcul en cours…')
+      : road ? 'Sorties tracées par Balise sur des routes et rues réelles, jamais vérifiées sur le terrain : trottoirs, circulation et éclairage restent à juger sur place.'
+      : 'Ces boucles n’existent dans aucun topo : Balise les a tracées sur des sentiers, chemins et routes réels, mais personne ne les a vérifiées sur le terrain.';
+    return res;
+  };
+  if (road) {
+    // 1) toujours des sorties courtes (5 et 8 km + allers-retours), affichées dès qu'elles sont prêtes
+    all = await batch([5, 8], 3, true); if (gen !== S.gen) return;
+    const longT = [...new Set(targetsOf(ans).map(Math.round))].filter(t => t > 10).slice(0, 2);
+    show(!longT.length);
+    // 2) puis les distances demandées au-delà de 10 km
+    if (longT.length) { all = all.concat(await batch(longT, 3, false)); if (gen !== S.gen) return; show(true); }
+  } else { all = await batch(targetsOf(ans).slice(0, 2), 4, false); if (gen !== S.gen) return; show(true); }
+  if (ans.access === 'car') for (const c of S.results.slice(base)) { if (gen !== S.gen) return; try { c.drive = await driveRoute(S.origin, c.startPt); } catch { c.drive = null; } updateCard(c); }
 }
 
 function confidence(c) {
