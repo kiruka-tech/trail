@@ -14,7 +14,7 @@
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -38,11 +38,15 @@
     <img src="icons/logo.svg" alt="" width="52" height="52">
     <div>
       <p class="brand-name">Balise</p>
-      <p class="brand-line">Des parcours balisés autour de toi.</p>
+      <p class="brand-line">Des parcours de trail et de route autour de toi.</p>
     </div>
   </div>
 
   <form id="form" autocomplete="off">
+    <div class="seg mode" data-name="mode" role="tablist" aria-label="Type de sortie">
+      <button type="button" data-v="trail" class="on">Trail</button>
+      <button type="button" data-v="road">Route</button>
+    </div>
     <h2 class="q">Où pars-tu ?</h2>
     <div class="group">
       <div id="favs" class="chips"></div>
@@ -76,16 +80,16 @@
     <h2 class="q">Quelle sortie ?</h2>
     <div class="group">
       <div class="seg" data-name="goal">
-        <button type="button" data-v="time" class="on">Durée</button>
-        <button type="button" data-v="dist">Distance</button>
+        <button type="button" data-v="dist" class="on">Distance</button>
+        <button type="button" data-v="time">Durée</button>
       </div>
-      <label class="slider" data-show="goal=time">
+      <div data-show="goal=dist">
+        <p class="hint">Coche une ou plusieurs plages.</p>
+        <div id="distRanges" class="ranges"></div>
+      </div>
+      <label class="slider" data-show="goal=time" hidden>
         <span class="slider-head"><span>Environ</span><b><output id="timeOut">2 h 00</output></b></span>
         <input type="range" id="timeTarget" min="30" max="360" step="15" value="120">
-      </label>
-      <label class="slider" data-show="goal=dist" hidden>
-        <span class="slider-head"><span>Environ</span><b><output id="distOut">20</output> km</b></span>
-        <input type="range" id="distTarget" min="5" max="50" step="1" value="20">
       </label>
       <div class="seg" data-name="shape">
         <button type="button" data-v="any" class="on">Peu importe</button>
@@ -94,13 +98,13 @@
       </div>
     </div>
 
-    <h2 class="q">Dénivelé et terrain</h2>
+    <h2 class="q">Dénivelé</h2>
     <div class="group">
       <div class="range-pair">
         <label>D+ minimum<input type="number" id="dplusMin" inputmode="numeric" value="0" min="0" step="50"><span>m</span></label>
         <label>D+ maximum<input type="number" id="dplusMax" inputmode="numeric" value="1500" min="0" step="50"><span>m</span></label>
       </div>
-      <div class="seg" data-name="terrain">
+      <div class="seg" data-name="terrain" data-show="mode=trail">
         <button type="button" data-v="any" class="on">Tout terrain</button>
         <button type="button" data-v="smooth">Roulant</button>
         <button type="button" data-v="tech">Technique</button>
@@ -117,6 +121,11 @@
   <div id="progress" class="progress" hidden><div class="spinner"></div><span id="progressText">Recherche…</span></div>
   <div id="resultsSummary" class="summary"></div>
   <ul id="results" class="feed"></ul>
+  <section id="genSection" hidden>
+    <h2 class="q">Proposés par Balise</h2>
+    <p id="genStatus" class="fineprint gen-status"></p>
+    <ul id="generated" class="feed"></ul>
+  </section>
   <section id="seeAlso" class="group links-group"></section>
 </main>
 
@@ -138,6 +147,7 @@
     <div class="group">
       <label class="field">Allure de référence<input id="paceInput" type="text" inputmode="numeric" pattern="\d{1,2}:\d{2}" value="6:40"><span>/km</span></label>
       <label class="field">Sur un terrain à<input id="refDplusInput" type="number" inputmode="numeric" value="29" min="0" max="150"><span>m D+/km</span></label>
+      <label class="field">Allure sur route<input id="paceRoadInput" type="text" inputmode="numeric" pattern="\d{1,2}:\d{2}" value="5:20"><span>/km</span></label>
     </div>
     <p class="fineprint">Par défaut : TLA Le Passipla, 21 km et 600 m D+ en 2 h 20. Le temps estimé compte 100 m de D+ comme 1 km de plat, calé sur cette référence.</p>
     <h3>Sources</h3>
@@ -154,7 +164,7 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="core.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="core.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

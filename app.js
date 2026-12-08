@@ -24,7 +24,7 @@ const FAVORITES = [
 
 const S = { origin: null, answers: {}, results: [], gen: 0, map: null, map3d: null, settings: loadSettings() };
 function loadSettings() {
-  const def = { pace: 400, refDplus: 29, osm: true, pdesi: true, geotrek: true, ain: true };
+  const def = { pace: 400, refDplus: 29, paceRoad: 320, osm: true, pdesi: true, geotrek: true, ain: true };
   try { return Object.assign(def, JSON.parse(localStorage.getItem('tt-settings') || '{}')); } catch { return def; }
 }
 function saveSettings() { try { localStorage.setItem('tt-settings', JSON.stringify(S.settings)); } catch {} }
@@ -202,7 +202,8 @@ function cutAt(line, meters) {
 /* Parcours à courir : géométrie + « plages » le long de la ligne d'origine (pour lire le profil précalculé).
    Boucle : départ naturel (voiture) ou point le plus proche (à pied).
    Linéaire : aller-retour depuis l'extrémité la plus proche (ou le milieu à pied), demi-tour à mi-distance visée. */
-function buildCourse(route, ans, targetKm) {
+function buildCourse(route, ans, targets) {
+  if (!Array.isArray(targets)) targets = [targets];
   const o = [S.origin.lon, S.origin.lat];
   const line = routeLine(route), cd = cumDist(line), L = cd[cd.length - 1];
   if (route.isLoop) {
@@ -226,7 +227,10 @@ function buildCourse(route, ans, targetKm) {
       a0 = cd[i]; startDist = d;
     }
   }
-  const dirLen = lineLen(dir), half = targetKm * 1000 / 2;
+  const dirLen = lineLen(dir);
+  // demi-tour : la plus longue distance visée que l'itinéraire permet ; sinon aller-retour complet
+  const fit = targets.find(t => dirLen * 2 >= t * 1000 * 0.95);
+  const half = fit ? fit * 1000 / 2 : Infinity;
   const oneWay = dirLen > half * 1.05 ? cutAt(dir, half) : dir;
   const ow = lineLen(oneWay);
   return { kind: 'oab', oneWay, out: oneWay.concat(oneWay.slice(0, -1).reverse()), lengthM: 2 * ow, startDist, truncated: oneWay !== dir, turnAt: ow, ranges: [[a0, a0 + sign * ow]] };
@@ -247,17 +251,77 @@ function courseProfile(route, course) {
   return out;
 }
 function estTimeMin(km, dplus, terrain) {
-  const st = S.settings, paceKE = st.pace / (1 + st.refDplus / 100);
+  const st = S.settings;
+  if (S.answers.mode === 'road') return st.paceRoad * (km + dplus / 100) / 60;
+  const paceKE = st.pace / (1 + st.refDplus / 100);
   let sec = paceKE * (km + dplus / 100); if (terrain === 'tech') sec *= 1.08; return sec / 60;
 }
 
 // ================================================================ RECHERCHE
+const RANGES = [[0, 5], [5, 10], [10, 15], [15, 20], [20, 25], [25, 30], [30, 40], [40, 60]];
+const rangeLabel = ([a, b]) => b >= 60 ? `${a} km et +` : `${a}–${b} km`;
+// distances visées (km) pour tronquer un aller-retour : milieu de chaque plage cochée, de la plus longue à la plus courte
+function targetsOf(ans) {
+  if (ans.goal === 'time') return [ans.time * 60 / paceFor(ans).flat];
+  return ans.ranges.map(([a, b]) => (a + Math.min(b, 50)) / 2).sort((x, y) => y - x);
+}
+function inGoal(ans, km, timeMin, tol) {
+  if (ans.goal === 'time') return Math.abs(timeMin - ans.time) <= ans.time * tol;
+  return ans.ranges.some(([a, b]) => km >= a - 0.3 && km <= b + 0.3);
+}
+function goalErr(ans, km, timeMin) {
+  if (ans.goal === 'time') return Math.abs(timeMin / ans.time - 1);
+  return Math.min(...ans.ranges.map(([a, b]) => { const m = (a + Math.min(b, 50)) / 2; return Math.abs(km - m) / Math.max(5, m); }));
+}
+function paceFor(ans) {
+  const st = S.settings;
+  return ans.mode === 'road' ? { flat: st.paceRoad, ref: 0 } : { flat: st.pace / (1 + st.refDplus / 100) * (1 + st.refDplus / 100), ref: st.refDplus, pace: st.pace };
+}
+const isRoadRoute = r => r.stats && r.stats.paved >= 0.6;
+
+async function evaluate(cands, ans, gen, live) {
+  let done = 0;
+  await Promise.all(cands.map(async c => {
+    try {
+      if (!c.route.prof && routeLine(c.route).every(p => p[2] != null)) c.route.prof = samplesEvery(routeLine(c.route), 50).map(p => p[2]);
+      const prof = courseProfile(c.route, c.course);
+      if (prof.some(p => p.e == null)) { const e = await ignElevations(prof.map(p => [p.lon, p.lat])); prof.forEach((p, i) => p.e = e[i]); }
+      c.profileOneWay = prof;
+      const { up, down } = dplusOf(prof.map(p => p.e));
+      c.dplus = c.course.kind === 'oab' ? up + down : up;
+      const v = prof.filter(p => p.e != null);
+      if (v.length) { const hi = v.reduce((b, p) => (p.e > b.e ? p : b)); c.maxAlt = hi.e; c.minAlt = Math.min(...v.map(p => p.e)); c.highPt = [hi.lon, hi.lat]; }
+    } catch { c.dplus = c.route.knownDplus ?? null; }
+    done++; if (live && gen === S.gen && !c.route.fromDB) progress(`Calcul du dénivelé (${done}/${cands.length})…`);
+  }));
+  const terrainOf = c => c.route.stats?.terrain || (c.route.source === 'pdesi' || c.route.runnable ? 'trail' : 'unknown');
+  const res = [];
+  for (const c of cands) {
+    if (c.dplus == null || c.dplus < ans.dplusMin - 50 || c.dplus > ans.dplusMax + 50) continue;
+    const terr = terrainOf(c); c.terrain = ans.mode === 'road' ? 'smooth' : terr;
+    c.timeMin = estTimeMin(c.km, c.dplus, terr);
+    if (!inGoal(ans, c.km, c.timeMin, CFG.tolerance)) continue;
+    if (ans.mode === 'trail' && ans.terrain !== 'any') {
+      if (['smooth', 'tech'].includes(terr) && terr !== ans.terrain) continue;
+      if (ans.terrain === 'smooth' && terr === 'mixed' && (c.route.stats?.technical || 0) > 0.2) continue;
+    }
+    c.conf = confidence(c);
+    let score = 100 - goalErr(ans, c.km, c.timeMin) * 120 + c.conf.score * 6 - (c.course.startDist / 1000) * (ans.access === 'foot' ? 6 : 0.6);
+    if (ans.mode === 'trail' && ans.terrain !== 'any') score += terr === ans.terrain ? 10 : -8;
+    if (terr === 'trail') score += 4;
+    if (c.course.kind === 'loop') score += 3;
+    if (c.route.stats?.alpine > 0.15) score -= 15;
+    if (c.route.fragmented) score -= 8;
+    c.score = score; res.push(c);
+  }
+  return res.sort((a, b) => b.score - a.score);
+}
+
 async function runSearch() {
   const gen = ++S.gen, ans = S.answers, st = S.settings;
-  showScreen('results'); $('#results').innerHTML = ''; $('#resultsSummary').textContent = ''; renderSeeAlso();
+  showScreen('results'); $('#results').innerHTML = ''; $('#generated').innerHTML = ''; $('#genSection').hidden = true; $('#resultsSummary').textContent = ''; renderSeeAlso();
   const radiusKm = ans.access === 'car' ? Math.min(70, ans.driveMax) : ans.walkMax;
-  const targetKm = ans.goal === 'dist' ? ans.dist : (ans.time * 60 / st.pace);
-  const tol = CFG.tolerance, notes = [];
+  const targets = targetsOf(ans), notes = [];
   const t0 = performance.now();
 
   progress('Recherche des parcours…');
@@ -267,7 +331,7 @@ async function runSearch() {
   let all = db.routes.filter(r => st[r.source] !== false);
   if (!db.covered) {
     const jobs = [];
-    if (st.osm) jobs.push(liveOSM(S.origin, radiusKm, targetKm / 2 + 2, gen).catch(e => { notes.push('OpenStreetMap indisponible pour le moment (' + e.message + ').'); return []; }));
+    if (st.osm) jobs.push(liveOSM(S.origin, radiusKm, targets[0] / 2 + 2, gen).catch(e => { notes.push('OpenStreetMap indisponible pour le moment (' + e.message + ').'); return []; }));
     if (st.pdesi) jobs.push(livePDESI().catch(() => []));
     if (st.geotrek) jobs.push(liveGeotrek(S.origin, radiusKm).catch(() => []));
     if (st.ain) jobs.push(liveAin(S.origin, radiusKm).catch(() => []));
@@ -277,75 +341,145 @@ async function runSearch() {
   }
   if (isoJob) await isoJob;
   if (gen !== S.gen) return;
+  S.pool = all; S.iso = iso;
 
   progress(`${all.length} itinéraires, filtrage…`);
   let cands = []; const seen = new Set();
   for (const r of all) {
     if (seen.has(r.uid)) continue; seen.add(r.uid);
-    const c = buildCourse(r, ans, targetKm);
+    if (ans.mode === 'road' && !isRoadRoute(r)) continue;
+    const c = buildCourse(r, ans, targets);
     if (!c || c.startDist > radiusKm * 1000) continue;
     const km = c.lengthM / 1000;
-    if (ans.goal === 'dist' && Math.abs(km - ans.dist) > ans.dist * tol) continue;
-    const dGuess = r.up != null && c.kind === 'loop' ? r.up : r.knownDplus && c.kind === 'loop' ? r.knownDplus : km * st.refDplus;
+    const dGuess = r.up != null && c.kind === 'loop' ? r.up : r.knownDplus && c.kind === 'loop' ? r.knownDplus : km * (ans.mode === 'road' ? 8 : st.refDplus);
     const tGuess = estTimeMin(km, dGuess);
+    if (ans.goal === 'dist' && !inGoal(ans, km, 0, 0)) continue;
     if (ans.goal === 'time' && Math.abs(tGuess - ans.time) > ans.time * 0.45) continue;
     const startPt = c.out[0];
     if (iso && !pointInGeom(startPt, iso)) continue;
-    cands.push({ route: r, course: c, km, startPt, prelim: Math.abs((ans.goal === 'dist' ? km / ans.dist : tGuess / ans.time) - 1) });
+    cands.push({ route: r, course: c, km, startPt, prelim: goalErr(ans, km, tGuess) });
   }
   cands.sort((a, b) => a.prelim - b.prelim);
   cands = cands.slice(0, CFG.maxElevationCandidates);
-
-  // profils : précalculés (base / Geotrek 3D) ou IGN à la volée
-  let done = 0;
-  await Promise.all(cands.map(async c => {
-    try {
-      if (!c.route.prof && routeLine(c.route).every(p => p[2] != null)) c.route.prof = samplesEvery(routeLine(c.route), 50).map(p => p[2]);
-      const prof = courseProfile(c.route, c.course);
-      if (prof.some(p => p.e == null)) { const e = await ignElevations(prof.map(p => [p.lon, p.lat])); prof.forEach((p, i) => p.e = e[i]); }
-      c.profileOneWay = prof;
-      const eles = prof.map(p => p.e), { up, down } = dplusOf(eles);
-      c.dplus = c.course.kind === 'oab' ? up + down : up;
-      const v = prof.filter(p => p.e != null);
-      if (v.length) { const hi = v.reduce((b, p) => (p.e > b.e ? p : b)); c.maxAlt = hi.e; c.minAlt = Math.min(...v.map(p => p.e)); c.highPt = [hi.lon, hi.lat]; }
-    } catch { c.dplus = c.route.knownDplus ?? null; }
-    done++; if (gen === S.gen && !c.route.fromDB) progress(`Calcul du dénivelé (${done}/${cands.length})…`);
-  }));
+  const res = await evaluate(cands, ans, gen, true);
   if (gen !== S.gen) return;
-
-  const terrainOf = c => c.route.stats?.terrain || (c.route.source === 'pdesi' || c.route.runnable ? 'trail' : 'unknown');
-  const res = [];
-  for (const c of cands) {
-    if (c.dplus == null || c.dplus < ans.dplusMin - 50 || c.dplus > ans.dplusMax + 50) continue;
-    const terr = terrainOf(c); c.terrain = terr;
-    c.timeMin = estTimeMin(c.km, c.dplus, terr);
-    if (ans.goal === 'time' && Math.abs(c.timeMin - ans.time) > ans.time * tol) continue;
-    if (ans.terrain !== 'any' && ['smooth', 'tech'].includes(terr) && terr !== ans.terrain) continue;
-    if (ans.terrain === 'smooth' && terr === 'mixed' && (c.route.stats?.technical || 0) > 0.2) continue;
-    c.conf = confidence(c);
-    const goalErr = ans.goal === 'dist' ? Math.abs(c.km / ans.dist - 1) : Math.abs(c.timeMin / ans.time - 1);
-    let score = 100 - goalErr * 120 + c.conf.score * 6 - (c.course.startDist / 1000) * (ans.access === 'foot' ? 6 : 0.6);
-    if (ans.terrain !== 'any') score += terr === ans.terrain ? 10 : -8;
-    if (terr === 'trail') score += 4;
-    if (c.route.stats?.alpine > 0.15) score -= 15;
-    if (c.route.fragmented) score -= 8;
-    c.score = score; res.push(c);
-  }
-  res.sort((a, b) => b.score - a.score);
   S.results = res.slice(0, CFG.maxResults);
   progress(null);
 
   const secs = ((performance.now() - t0) / 1000).toFixed(1).replace('.', ',');
+  const what = ans.mode === 'road' ? 'sorties sur route' : 'parcours';
   const srcNote = db.zones.length ? `Base locale ${db.zones.map(z => z.name.split(' —')[0]).join(', ')}, mise à jour le ${new Date(db.zones[0].builtAt).toLocaleDateString('fr-FR')}${db.covered ? '' : ', complétée en direct'}.` : 'Sources interrogées en direct.';
-  $('#resultsSummary').innerHTML = `<b>${S.results.length ? S.results.length + ' parcours' : 'Aucun parcours'}</b>autour de ${esc(S.origin.label)}, parmi ${all.length} itinéraires examinés en ${secs} s. ${esc(srcNote)}` +
+  $('#resultsSummary').innerHTML = `<b>${S.results.length ? S.results.length + ' ' + what : 'Aucun parcours recensé'}</b>autour de ${esc(S.origin.label)}, parmi ${all.length} itinéraires examinés en ${secs} s. ${esc(srcNote)}` +
     (notes.length ? `<div class="notice">${notes.map(esc).join('<br>')}</div>` : '') +
-    (S.results.length ? '' : `<div class="notice">Rien ne correspond à tous tes critères. Allonge le trajet, élargis la plage de D+ ou choisis « Peu importe » pour le format.</div>`);
+    (S.results.length || ans.mode === 'road' ? '' : `<div class="notice">Aucun itinéraire recensé ne correspond. Regarde les boucles proposées par Balise plus bas, ou élargis tes critères.</div>`);
   renderResults();
-  if (ans.access === 'car') for (const c of S.results) { if (gen !== S.gen) return; try { c.drive = await driveRoute(S.origin, c.startPt); } catch { c.drive = null; } updateCard(c); }
+
+  // temps de trajet des résultats affichés, puis boucles proposées par Balise (générées), affichées à la suite
+  $('#genSection').hidden = false; $('#genStatus').textContent = 'Balise prépare aussi ses propres boucles…';
+  if (ans.access === 'car') for (const c of S.results.slice()) { if (gen !== S.gen) return; try { c.drive = await driveRoute(S.origin, c.startPt); } catch { c.drive = null; } updateCard(c); }
+  if (gen !== S.gen) return;
+  generateLoops(ans, gen, radiusKm).catch(() => { if (gen === S.gen) $('#genStatus').textContent = 'Le calcul des boucles a échoué (service IGN indisponible ?).'; });
+}
+
+// ================================================================ BOUCLES PROPOSÉES PAR BALISE
+/* Principe : trois points de passage sur un cercle qui passe par le départ, recalés sur les sentiers balisés
+   connus (trail), puis itinéraire piéton IGN (BD TOPO) avec contraintes : grands axes évités (trail) ou
+   sentiers et chemins exclus (route). On garde les boucles proches de la distance visée, peu repassées
+   et assez « nature » (trail) ou assez revêtues (route). */
+const DIRS = ['le nord', 'le nord-est', 'l’est', 'le sud-est', 'le sud', 'le sud-ouest', 'l’ouest', 'le nord-ouest'];
+const offset = (p, m, brgDeg) => { const r = brgDeg * Math.PI / 180; return [p[0] + (m * Math.sin(r)) / (111320 * Math.cos(p[1] * Math.PI / 180)), p[1] + (m * Math.cos(r)) / 110540]; };
+function trailAnchors(pool) {
+  const pts = [];
+  for (const r of pool) { if (r.source === 'balise') continue; const L = routeLine(r); const step = Math.max(1, Math.floor(L.length / 60)); for (let i = 0; i < L.length; i += step) pts.push(L[i]); }
+  return pts;
+}
+function snap(p, anchors, maxM) {
+  let best = null, bd = maxM * maxM; const kx = 111320 * Math.cos(p[1] * Math.PI / 180), ky = 110540;
+  for (const a of anchors) { const dx = (a[0] - p[0]) * kx, dy = (a[1] - p[1]) * ky, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = a; } }
+  return best || p;
+}
+function retraceRatio(line) {
+  const pts = samplesEvery(line, 60), cd = pts.map((_, i) => i * 60); let rep = 0;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 8; j < pts.length; j++) { if (hav(pts[i], pts[j]) < 25) { rep++; break; } }
+  return pts.length ? rep / pts.length : 0;
+}
+async function ignLoop(start, wps, road) {
+  const C = road
+    ? [{ constraintType: 'banned', key: 'nature', operator: '=', value: 'sentier' }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'chemin' },
+       { constraintType: 'banned', key: 'nature', operator: '=', value: 'escalier' }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'type_autoroutier' },
+       { constraintType: 'avoid', key: 'importance', operator: '<=', value: 2 }]
+    : [{ constraintType: 'avoid', key: 'importance', operator: '<=', value: 3 }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'type_autoroutier' },
+       { constraintType: 'banned', key: 'nature', operator: '=', value: 'route_a_2_chaussees' }];
+  const f = p => `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
+  const url = `${CFG.ign}/navigation/itineraire?resource=bdtopo-pgr&profile=pedestrian&optimization=shortest&start=${f(start)}&end=${f(start)}&intermediates=${wps.map(f).join('|')}&getSteps=true&waysAttributes=nature&geometryFormat=geojson&distanceUnit=meter&constraints=${C.map(c => encodeURIComponent(JSON.stringify(c))).join('|')}`;
+  const j = await ignThrottle(() => fetchJSON(url, {}, 30000));
+  const nat = {}; let tot = 0;
+  for (const leg of j.portions || []) for (const stp of leg.steps || []) { const n = stp.attributes?.nature || 'Autre'; nat[n] = (nat[n] || 0) + (stp.distance || 0); tot += stp.distance || 0; }
+  const share = k => tot ? (nat[k] || 0) / tot : 0;
+  const path = share('Sentier'), track = share('Chemin') + share('Route empierrée'), paved = Math.max(0, 1 - path - track - share('Escalier'));
+  return { line: j.geometry.coordinates, length: j.distance, path, track, paved };
+}
+async function generateLoops(ans, gen, radiusKm) {
+  const road = ans.mode === 'road';
+  $('#genSection').hidden = false; $('#genStatus').textContent = road ? 'Calcul de boucles sur route…' : 'Calcul de boucles sur les sentiers…';
+  const anchors = road ? [] : trailAnchors(S.pool || []);
+  // départs : ta position (à pied, ou sur route) ; en voiture et en trail, les départs des meilleurs parcours recensés (parkings, villages)
+  const o = [S.origin.lon, S.origin.lat];
+  let starts = [o];
+  if (!road && ans.access === 'car') {
+    const st = []; for (const c of S.results) { if (st.every(p => hav(p, c.startPt) > 3000)) st.push(c.startPt); if (st.length >= 2) break; }
+    if (st.length) starts = st;
+  }
+  const targets = targetsOf(ans).slice(0, 2);
+  const jobs = [];
+  for (const s of starts) for (const km of targets) for (const th of [Math.random() * 360].map(b => [b, b + 120, b + 240]).flat())
+    jobs.push({ s, km, th });
+  const chosen = jobs.slice(0, 8);
+  const found = [];
+  await Promise.all(chosen.map(async ({ s, km, th }) => {
+    let R = km * 1000 / (2 * Math.PI) * 0.78;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const center = offset(s, R, th);
+      let wps = [100, 180, 260].map(a => offset(center, R, th + 180 + a));
+      if (!road) wps = wps.map(w => snap(w, anchors, 700));
+      try {
+        const g = await ignLoop(s, wps, road);
+        const err = g.length / 1000 / km - 1;
+        if (Math.abs(err) > 0.2 && attempt === 0) { R *= km / (g.length / 1000); continue; }
+        if (road ? g.paved < 0.8 : g.path + g.track < 0.4) return;
+        if (retraceRatio(g.line) > 0.3) return;
+        found.push({ g, s, th, km });
+      } catch { }
+      return;
+    }
+  }));
+  if (gen !== S.gen) return;
+  const pool = found.map(({ g, s, th }, i) => ({
+    uid: `gen-${ans.mode}-${s[0].toFixed(3)},${s[1].toFixed(3)}-${Math.round(th)}-${Math.round(g.length)}`, source: 'balise', generated: true,
+    sourceLabel: 'Proposé par Balise', name: `Boucle ${road ? 'sur route' : 'nature'} vers ${DIRS[Math.round(((th % 360) + 360) % 360 / 45) % 8]}`,
+    sub: road ? 'Calculée sur les routes et rues revêtues (IGN BD TOPO)' : `Calculée sur ${Math.round((g.path + g.track) * 100)} % de sentiers et chemins (IGN BD TOPO)${anchors.length ? ', en s’appuyant sur les sentiers balisés connus' : ''}`,
+    line: g.line, isLoop: true, naturalStart: true, fragmented: false, knownDplus: null, dataDate: new Date().toISOString(),
+    stats: { paved: +g.paved.toFixed(2), track: +g.track.toFixed(2), path: +g.path.toFixed(2), technical: 0, alpine: 0, priv: 0, tagged: 1, partial: true, terrain: g.paved > 0.6 ? 'smooth' : 'mixed' },
+    marked: false, links: [], licence: 'tracé calculé par Balise sur le réseau IGN BD TOPO (Licence Ouverte 2.0)',
+  }));
+  const cands = pool.map(r => { const c = buildCourse(r, ans, targetsOf(ans)); return c && { route: r, course: c, km: c.lengthM / 1000, startPt: c.out[0] }; }).filter(Boolean);
+  let res = await evaluate(cands, ans, gen, false);
+  // une seule boucle par départ et par direction proche
+  const kept = []; for (const c of res) if (kept.every(k => hav(k.startPt, c.startPt) > 500 || Math.abs(k.km - c.km) > 2)) kept.push(c);
+  res = kept.slice(0, 5);
+  if (gen !== S.gen) return;
+  $('#genStatus').textContent = res.length ? 'Ces boucles n’existent dans aucun topo : Balise les a tracées sur des sentiers, chemins et routes réels, mais personne ne les a vérifiées sur le terrain.' : 'Aucune boucle satisfaisante trouvée avec ces critères.';
+  const base = S.results.length;
+  S.results = S.results.concat(res);
+  const ul = $('#generated'); ul.innerHTML = '';
+  res.forEach((c, k) => { const idx = base + k; const li = document.createElement('li'); li.className = 'card'; li.id = 'card-' + idx; li.tabIndex = 0; li.innerHTML = cardHTML(c);
+    li.addEventListener('click', () => openDetail(idx)); ul.appendChild(li); });
+  if (ans.access === 'car') for (const c of res) { if (gen !== S.gen) return; try { c.drive = await driveRoute(S.origin, c.startPt); } catch { c.drive = null; } updateCard(c); }
 }
 
 function confidence(c) {
   const r = c.route, reasons = []; let score = 0;
+  if (r.generated) return { score: 1, level: 'Faible', reasons: ['✗ itinéraire non recensé : tracé généré par Balise, jamais vérifié sur le terrain', '✓ uniquement sur des voies existantes de la BD TOPO de l’IGN', '✗ pas de balisage dédié : suis la trace GPX'] };
   if (r.marked) { score++; reasons.push('✓ ' + (r.markedLabel || 'balisé')); } else reasons.push('✗ balisage non renseigné');
   if (r.stats && !r.stats.partial) {
     if (r.stats.tagged >= 0.6) { score++; reasons.push(`✓ revêtement renseigné sur ${Math.round(r.stats.tagged * 100)} % du tracé`); }
@@ -362,6 +496,7 @@ function confidence(c) {
 }
 function runnability(c) {
   const s = c.route.stats;
+  if (c.route.generated) return S.answers.mode === 'road' ? { label: 'Sur routes et rues revêtues', short: 'Route', cls: 'ok' } : { label: `${Math.round((s.path + s.track) * 100)} % de sentiers et chemins, à vérifier`, short: 'Proposé', cls: 'mid' };
   if (c.route.source === 'pdesi') return { label: 'Courable : parcours trail officiel', short: 'Parcours trail', cls: 'ok' };
   if (c.route.runnable) return { label: 'Courable : fiche trail du parc', short: 'Fiche trail', cls: 'ok' };
   if (!s) return { label: 'Courabilité non renseignée (fiche de randonnée)', short: 'À vérifier', cls: 'mid' };
@@ -393,7 +528,7 @@ function showScreen(name) {
   window.scrollTo(0, 0);
 }
 
-const BADGE = { osm: 'OpenStreetMap', pdesi: 'Isère trail', geotrek: 'Parc', ain: 'Ain' };
+const BADGE = { osm: 'OpenStreetMap', pdesi: 'Isère trail', geotrek: 'Parc', ain: 'Ain', balise: 'Proposé par Balise' };
 function renderResults() {
   const ul = $('#results'); ul.innerHTML = '';
   S.results.forEach((c, idx) => { const li = document.createElement('li'); li.className = 'card'; li.id = 'card-' + idx; li.tabIndex = 0; li.innerHTML = cardHTML(c);
@@ -417,7 +552,7 @@ const dots = n => `<span class="dots" aria-label="Fiabilité ${n} sur 3">${[0, 1
 function cardHTML(c) {
   const ru = runnability(c), kind = c.course.kind === 'loop' ? 'Boucle' : 'Aller-retour';
   const access = S.answers.access === 'car' ? `<span><svg class="ico"><use href="#i-car"/></svg>${c.drive ? Math.round(c.drive.min) + ' min' : '…'}</span>` : `<span><svg class="ico"><use href="#i-walk"/></svg>${fmtKm(c.course.startDist)}</span>`;
-  return `<div class="card-top">${thumbSVG(c.course.out)}<div><p class="card-name">${esc(c.route.name)}</p><p class="card-sub">${access}<span>${kind}</span><span>${terrainLabel(c.terrain)}</span></p></div></div>
+  return `<div class="card-top"><div class="thumb-wrap">${thumbSVG(c.course.out)}<span class="km-badge">${Math.round(c.km)} km</span></div><div><p class="card-name">${esc(c.route.name)}</p><p class="card-sub">${access}<span>${kind}</span><span>${terrainLabel(c.terrain)}</span></p></div></div>
   ${statsHTML(c)}
   <div class="card-foot"><span class="pill ${ru.cls}">${esc(ru.short)}</span><span class="pill">${dots(c.conf.score)}Fiabilité ${c.conf.level.toLowerCase()}</span><span class="src">${BADGE[c.route.source] || ''}</span></div>`;
 }
@@ -567,6 +702,12 @@ async function openDetail(idx) {
   }
   if (current === c && !$('#screen-detail').hidden) renderDetail(c);
 }
+function stravaHeatmap(c) {
+  const bb = bboxOf(c.course.out), lat = (bb[0][1] + bb[1][1]) / 2, lon = (bb[0][0] + bb[1][0]) / 2;
+  const span = Math.max(hav(bb[0], [bb[1][0], bb[0][1]]), hav(bb[0], [bb[0][0], bb[1][1]]), 500);
+  const z = Math.max(10, Math.min(16, Math.log2(40075016 * Math.cos(lat * Math.PI / 180) / span) - 0.6));
+  return `https://www.strava.com/maps/global-heatmap?sport=Run&style=standard#${z.toFixed(1)}/${lat.toFixed(5)}/${lon.toFixed(5)}`;
+}
 function profileSVG(c) {
   let prof = c.profileOneWay; if (!prof?.length) return '';
   if (c.course.kind === 'oab') { const Lm = prof[prof.length - 1].d; prof = prof.concat(prof.slice(0, -1).reverse().map(p => ({ ...p, d: 2 * Lm - p.d }))); }
@@ -590,7 +731,7 @@ function renderDetail(c) {
     ['Format', c.course.kind === 'loop' ? 'Boucle' : 'Aller-retour'],
     ['Terrain', terrainLabel(c.terrain) + (st && !st.partial ? ` (sentier ${Math.round(st.path * 100)} %, piste ${Math.round(st.track * 100)} %, bitume ${Math.round(st.paved * 100)} %)` : '')],
     ['Altitude', `${c.minAlt != null ? Math.round(c.minAlt) : '?'} à ${c.maxAlt != null ? Math.round(c.maxAlt) : '?'} m`],
-    ['Temps', `${fmtDur(c.timeMin * 0.92)} à ${fmtDur(c.timeMin * 1.1)} à ton allure (${fmtPace(S.settings.pace)}/km de référence)`],
+    ['Temps', `${fmtDur(c.timeMin * 0.92)} à ${fmtDur(c.timeMin * 1.1)} à ton allure (${fmtPace(S.answers.mode === 'road' ? S.settings.paceRoad : S.settings.pace)}/km de référence)`],
     ...(c.route.knownDplus && c.course.kind === 'loop' ? [['D+ annoncé', `${c.route.knownDplus} m par la source`]] : []),
     ...(c.route.difficulty ? [['Difficulté', esc(c.route.difficulty)]] : []),
   ];
@@ -608,6 +749,10 @@ function renderDetail(c) {
      <a class="btn plain" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${dest}&dirflg=${car ? 'd' : 'w'}">Ouvrir dans Plans</a>
      <a class="btn plain" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=${car ? 'driving' : 'walking'}">Google Maps</a>
    </div>
+   <h3>Vérifier sur Strava</h3>
+   <ul class="list"><li>La carte de chaleur Strava montre si des coureurs passent vraiment par là. Connecte-toi à Strava si la carte reste vide.</li>
+     <li>Pour l’enregistrer dans Strava : envoie le GPX, puis sur strava.com (ordinateur) va dans Tableau de bord, Mes itinéraires, Créer un itinéraire, et importe le fichier.</li></ul>
+   <div class="btn-row"><a class="btn strava" target="_blank" rel="noopener" href="${stravaHeatmap(c)}">Carte de chaleur Strava</a><button type="button" class="btn plain" id="gpxStravaBtn">GPX pour Strava</button></div>
    <h3>Fiabilité ${c.conf.level.toLowerCase()} ${dots(c.conf.score)}</h3>
    <ul class="list">${c.conf.reasons.map(r => `<li class="${r.startsWith('✓') ? 'yes' : 'no'}">${esc(r.replace(/^[✓✗]\s*/, ''))}</li>`).join('')}
      <li><span class="k">Source</span><br>${esc(c.route.sourceLabel)} — ${esc(c.route.licence)}</li></ul>
@@ -618,6 +763,7 @@ function renderDetail(c) {
    <button id="gpxBtn" class="btn primary gpx">Envoyer le GPX vers Garmin</button>
    <p class="fineprint">Sur iPhone, choisis Garmin Connect dans le menu de partage, ou « Enregistrer dans Fichiers » puis importe-le sur connect.garmin.com, rubrique Parcours.</p>`;
   $('#gpxBtn').onclick = () => exportGPX(c);
+  $('#gpxStravaBtn').onclick = () => exportGPX(c);
   $('#title').textContent = c.route.name;
 }
 
@@ -650,14 +796,17 @@ async function exportGPX(c) {
 // ================================================================ FORMULAIRE
 function readAnswers() {
   const seg = n => $(`.seg[data-name="${n}"] .on`).dataset.v;
-  return { access: seg('access'), goal: seg('goal'), shape: seg('shape'), terrain: seg('terrain'),
-    driveMax: +$('#driveMax').value, walkMax: +$('#walkMax').value, time: +$('#timeTarget').value, dist: +$('#distTarget').value,
+  let ranges = $$('#distRanges button.on').map(b => RANGES[+b.dataset.i]);
+  if (!ranges.length) ranges = [RANGES[2], RANGES[3]];
+  return { mode: seg('mode'), access: seg('access'), goal: seg('goal'), shape: seg('shape'), terrain: seg('terrain'), ranges,
+    driveMax: +$('#driveMax').value, walkMax: +$('#walkMax').value, time: +$('#timeTarget').value,
     dplusMin: +$('#dplusMin').value || 0, dplusMax: +$('#dplusMax').value || 99999 };
 }
 function applyAnswers(a) {
-  for (const n of ['access', 'goal', 'shape', 'terrain']) if (a[n]) setSeg(n, a[n]);
-  for (const [id, k] of [['driveMax', 'driveMax'], ['walkMax', 'walkMax'], ['timeTarget', 'time'], ['distTarget', 'dist'], ['dplusMin', 'dplusMin'], ['dplusMax', 'dplusMax']])
+  for (const n of ['mode', 'access', 'goal', 'shape', 'terrain']) if (a[n]) setSeg(n, a[n]);
+  for (const [id, k] of [['driveMax', 'driveMax'], ['walkMax', 'walkMax'], ['timeTarget', 'time'], ['dplusMin', 'dplusMin'], ['dplusMax', 'dplusMax']])
     if (a[k] != null && isFinite(a[k]) && a[k] < 99999) $('#' + id).value = a[k];
+  if (Array.isArray(a.ranges)) $$('#distRanges button').forEach(b => b.classList.toggle('on', a.ranges.some(r => r[0] === RANGES[+b.dataset.i][0])));
   syncOutputs();
 }
 function setSeg(name, v) {
@@ -666,7 +815,7 @@ function setSeg(name, v) {
 }
 function syncOutputs() {
   $('#driveOut').value = $('#driveMax').value; $('#walkOut').value = String($('#walkMax').value).replace('.', ',');
-  $('#timeOut').value = fmtDur(+$('#timeTarget').value); $('#distOut').value = $('#distTarget').value;
+  $('#timeOut').value = fmtDur(+$('#timeTarget').value);
 }
 function setOrigin(o) {
   S.origin = o; $('#originLabel').textContent = o.label; $('#originLabel').classList.add('set');
@@ -676,6 +825,8 @@ function setOrigin(o) {
 function initForm() {
   $$('.seg').forEach(seg => seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setSeg(seg.dataset.name, b.dataset.v); }));
   $$('input[type=range]').forEach(i => i.addEventListener('input', syncOutputs));
+  $('#distRanges').innerHTML = RANGES.map((r, i) => `<button type="button" data-i="${i}" aria-pressed="false"${i === 2 || i === 3 ? ' class="on"' : ''}>${rangeLabel(r)}</button>`).join('');
+  $('#distRanges').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); });
   $('#favs').innerHTML = FAVORITES.map((f, i) => `<button type="button" data-i="${i}">${esc(f.label)}</button>`).join('');
   $('#favs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setOrigin({ ...FAVORITES[+b.dataset.i] }); });
   try { const a = JSON.parse(localStorage.getItem('tt-answers') || 'null'); if (a) applyAnswers(a); } catch {}
@@ -713,12 +864,13 @@ function initForm() {
 
   const dlg = $('#settings');
   $('#settingsBtn').onclick = () => {
-    $('#paceInput').value = fmtPace(S.settings.pace); $('#refDplusInput').value = S.settings.refDplus;
+    $('#paceInput').value = fmtPace(S.settings.pace); $('#refDplusInput').value = S.settings.refDplus; $('#paceRoadInput').value = fmtPace(S.settings.paceRoad);
     for (const k of ['osm', 'pdesi', 'geotrek', 'ain']) $(`#${k}Chk`).checked = S.settings[k];
     dlg.showModal();
   };
   dlg.addEventListener('close', () => {
     const p = parsePace($('#paceInput').value); if (p && p > 150 && p < 1500) S.settings.pace = p;
+    const pr = parsePace($('#paceRoadInput').value); if (pr && pr > 120 && pr < 1200) S.settings.paceRoad = pr;
     const r = +$('#refDplusInput').value; if (isFinite(r) && r >= 0 && r <= 150) S.settings.refDplus = r;
     for (const k of ['osm', 'pdesi', 'geotrek', 'ain']) S.settings[k] = $(`#${k}Chk`).checked;
     saveSettings();
