@@ -528,11 +528,17 @@ function startFly() {
     let target = bearing(p, ahead), diff = ((target - brg + 540) % 360) - 180; brg = (brg + diff * 0.04 + 360) % 360;
     m.getSource('runner').setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } });
     // caméra placée derrière et au-dessus du coureur (altitude IGN du profil × exagération du relief)
-    const elev = eleAt(s) * EXAG, back = 650, up = 380, rad = brg * Math.PI / 180;
+    // altitude absolue (relief exagéré) : MapLibre 4 la donne relativement au centre courant ; à défaut, profil IGN
+    const abs = pt => { const v = m.queryTerrainElevation ? m.queryTerrainElevation(pt) : null; return v == null ? null : v + (m.transform.elevation || 0); };
+    const elev = abs(p) ?? eleAt(s) * EXAG, back = 1300, up = 650, rad = brg * Math.PI / 180;
     const cam = [p[0] - (back * Math.sin(rad)) / (111320 * Math.cos(p[1] * Math.PI / 180)), p[1] - (back * Math.cos(rad)) / 110540];
-    const camElev = Math.max(elev + up, eleAt(Math.max(0, s - back)) * EXAG + 200);
-    if (m.calculateCameraOptionsFromTo) m.jumpTo(m.calculateCameraOptionsFromTo(maplibregl.LngLat.convert(cam), camElev, maplibregl.LngLat.convert(p), elev));
-    else m.jumpTo({ center: p, bearing: brg, pitch: 62, zoom: 14.6 });
+    let near = 0; for (let x = Math.max(0, s - 2000); x <= Math.min(L, s + 500); x += 100) near = Math.max(near, eleAt(x));
+    const camElev = Math.max(elev + up, near * EXAG + 350, (abs(cam) ?? 0) + 300);
+    if (m.calculateCameraOptionsFromTo) {
+      const o = m.calculateCameraOptionsFromTo(maplibregl.LngLat.convert(cam), camElev, maplibregl.LngLat.convert(p), elev);
+      m.transform.elevation = elev; // sinon la caméra se cale sur une altitude 0 et passe sous le relief
+      m.jumpTo(o);
+    } else m.jumpTo({ center: p, bearing: brg, pitch: 62, zoom: 13.8 });
     if (k < 1) fly.raf = requestAnimationFrame(step); else stopFly();
   };
   fly = { raf: requestAnimationFrame(step) };
