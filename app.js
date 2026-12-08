@@ -403,7 +403,7 @@ function retraceRatio(line) {
   for (let i = 0; i < pts.length; i++) for (let j = i + 8; j < pts.length; j++) { if (hav(pts[i], pts[j]) < 25) { rep++; break; } }
   return pts.length ? rep / pts.length : 0;
 }
-async function ignLoop(start, wps, road) {
+async function ignLoop(start, wps, road, end = start) {
   // 3 contraintes au plus (limite du service IGN)
   const C = road
     ? [{ constraintType: 'banned', key: 'nature', operator: '=', value: 'sentier' }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'chemin' },
@@ -411,7 +411,7 @@ async function ignLoop(start, wps, road) {
     : [{ constraintType: 'avoid', key: 'importance', operator: '<=', value: 3 }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'type_autoroutier' },
        { constraintType: 'banned', key: 'nature', operator: '=', value: 'route_a_2_chaussees' }];
   const f = p => `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
-  const url = `${CFG.ign}/navigation/itineraire?resource=bdtopo-pgr&profile=pedestrian&optimization=shortest&start=${f(start)}&end=${f(start)}&intermediates=${wps.map(f).join('|')}&getSteps=true&waysAttributes=nature&geometryFormat=geojson&distanceUnit=meter&constraints=${C.map(c => encodeURIComponent(JSON.stringify(c))).join('|')}`;
+  const url = `${CFG.ign}/navigation/itineraire?resource=bdtopo-pgr&profile=pedestrian&optimization=shortest&start=${f(start)}&end=${f(end)}${wps.length ? '&intermediates=' + wps.map(f).join('|') : ''}&getSteps=true&waysAttributes=nature&geometryFormat=geojson&distanceUnit=meter&constraints=${C.map(c => encodeURIComponent(JSON.stringify(c))).join('|')}`;
   const j = await ignThrottle(() => fetchJSON(url, {}, 30000));
   const nat = {}; let tot = 0;
   for (const leg of j.portions || []) for (const stp of leg.steps || []) { const n = stp.attributes?.nature || 'Autre'; nat[n] = (nat[n] || 0) + (stp.distance || 0); tot += stp.distance || 0; }
@@ -421,22 +421,24 @@ async function ignLoop(start, wps, road) {
 }
 async function generateLoops(ans, gen, radiusKm) {
   const road = ans.mode === 'road';
-  $('#genSection').hidden = false; $('#genStatus').textContent = road ? 'Calcul de boucles sur route…' : 'Calcul de boucles sur les sentiers…';
+  $('#genSection').hidden = false; $('#genStatus').textContent = road ? 'Calcul de sorties sur route…' : 'Calcul de boucles sur les sentiers…';
   const anchors = road ? [] : trailAnchors(S.pool || []);
-  // départs : ta position (à pied, ou sur route) ; en voiture et en trail, les départs des meilleurs parcours recensés (parkings, villages)
+  // départs : ta position ; en voiture et en trail, les départs des meilleurs parcours recensés (parkings, villages)
   const o = [S.origin.lon, S.origin.lat];
   let starts = [o];
   if (!road && ans.access === 'car') {
     const st = []; for (const c of S.results) { if (st.every(p => hav(p, c.startPt) > 3000)) st.push(c.startPt); if (st.length >= 2) break; }
     if (st.length) starts = st;
   }
-  const targets = targetsOf(ans).slice(0, 2);
+  // sur route : toujours au moins des sorties courtes (5 et 8 km), en plus des distances demandées
+  let targets = targetsOf(ans).slice(0, 2);
+  if (road) targets = [...new Set([...targets.map(t => Math.round(t)), 5, 8])].sort((a, b) => a - b).slice(0, 4);
+  const base0 = Math.random() * 360, bearings = road ? [0, 90, 180, 270] : [0, 90, 180, 270];
   const jobs = [];
-  for (const s of starts) for (const km of targets) for (const th of [Math.random() * 360].map(b => [b, b + 90, b + 180, b + 270]).flat())
-    jobs.push({ s, km, th });
-  const chosen = jobs.slice(0, 12);
+  for (const s of starts) for (const km of targets) for (const b of bearings) jobs.push({ s, km, th: (base0 + b + km * 37) % 360 });
+  const chosen = jobs.slice(0, road ? 16 : 12);
   const found = [];
-  await Promise.all(chosen.map(async ({ s, km, th }) => {
+  const loopJob = async ({ s, km, th }) => {
     let R = km * 1000 / (2 * Math.PI) * 0.78;
     for (let attempt = 0; attempt < 2; attempt++) {
       const center = offset(s, R, th);
@@ -446,29 +448,55 @@ async function generateLoops(ans, gen, radiusKm) {
         const g = await ignLoop(s, wps, road);
         const err = g.length / 1000 / km - 1;
         if (Math.abs(err) > 0.2 && attempt === 0) { R *= km / (g.length / 1000); continue; }
-        if (road ? g.paved < 0.8 : g.path + g.track < 0.35) return;
-        if (retraceRatio(g.line) > 0.35) return;
-        found.push({ g, s, th, km });
+        if (road ? g.paved < 0.7 : g.path + g.track < 0.35) return;
+        g.retrace = retraceRatio(g.line);
+        if (g.retrace > (road ? 0.45 : 0.35)) return;
+        found.push({ g, s, th, km, loop: true });
       } catch { }
       return;
     }
-  }));
+  };
+  // secours sur route : allers-retours de 2,5 et 4 km dans plusieurs directions (toujours possible le long d'une rue)
+  const oabJobs = road ? [2.5, 4].flatMap(h => [0, 120, 240].map(b => ({ s: o, h, th: (base0 + b + 60) % 360 }))) : [];
+  const oabJob = async ({ s, h, th }) => {
+    try {
+      const g = await ignLoop(s, [], true, offset(s, h * 1000 * 0.85, th));
+      if (g.length < 1200 || g.paved < 0.6) return;
+      found.push({ g, s, th, km: (g.length * 2) / 1000, loop: false });
+    } catch { }
+  };
+  await Promise.all([...chosen.map(loopJob), ...oabJobs.map(oabJob)]);
   if (gen !== S.gen) return;
-  const pool = found.map(({ g, s, th }, i) => ({
-    uid: `gen-${ans.mode}-${s[0].toFixed(3)},${s[1].toFixed(3)}-${Math.round(th)}-${Math.round(g.length)}`, source: 'balise', generated: true,
-    sourceLabel: 'Proposé par Balise', name: `Boucle ${road ? 'sur route' : 'nature'} vers ${DIRS[Math.round(((th % 360) + 360) % 360 / 45) % 8]}`,
-    sub: road ? 'Calculée sur les routes et rues revêtues (IGN BD TOPO)' : `Calculée sur ${Math.round((g.path + g.track) * 100)} % de sentiers et chemins (IGN BD TOPO)${anchors.length ? ', en s’appuyant sur les sentiers balisés connus' : ''}`,
-    line: g.line, isLoop: true, naturalStart: true, fragmented: false, knownDplus: null, dataDate: new Date().toISOString(),
+  const pool = found.map(({ g, s, th, loop }) => ({
+    uid: `gen-${ans.mode}-${loop ? 'b' : 'ar'}-${s[0].toFixed(3)},${s[1].toFixed(3)}-${Math.round(th)}-${Math.round(g.length)}`, source: 'balise', generated: true,
+    sourceLabel: 'Proposé par Balise',
+    name: loop ? `Boucle ${road ? 'sur route' : 'nature'} vers ${DIRS[Math.round(th / 45) % 8]}` : `Aller-retour sur route vers ${DIRS[Math.round(th / 45) % 8]}`,
+    sub: road ? 'Calculé sur les routes et rues revêtues (IGN BD TOPO)' : `Calculée sur ${Math.round((g.path + g.track) * 100)} % de sentiers et chemins (IGN BD TOPO)${anchors.length ? ', en s’appuyant sur les sentiers balisés connus' : ''}`,
+    line: g.line, isLoop: loop, naturalStart: true, fragmented: false, knownDplus: null, dataDate: new Date().toISOString(),
     stats: { paved: +g.paved.toFixed(2), track: +g.track.toFixed(2), path: +g.path.toFixed(2), technical: 0, alpine: 0, priv: 0, tagged: 1, partial: true, terrain: g.paved > 0.6 ? 'smooth' : 'mixed' },
     marked: false, links: [], licence: 'tracé calculé par Balise sur le réseau IGN BD TOPO (Licence Ouverte 2.0)',
   }));
-  const cands = pool.map(r => { const c = buildCourse(r, ans, targetsOf(ans)); return c && { route: r, course: c, km: c.lengthM / 1000, startPt: c.out[0] }; }).filter(Boolean);
-  let res = await evaluate(cands, ans, gen, false);
-  // une seule boucle par départ et par direction proche
-  const kept = []; for (const c of res) if (kept.every(k => hav(k.startPt, c.startPt) > 500 || Math.abs(k.km - c.km) > 2)) kept.push(c);
-  res = kept.slice(0, 5);
+  // sur route, la plage 0–10 km est toujours acceptée en plus des plages cochées
+  const ansGen = road && ans.goal === 'dist' ? { ...ans, shape: 'any', ranges: [...ans.ranges, [0, 10]] } : road ? { ...ans, shape: 'any', goal: 'dist', ranges: [[0, 10], ...(ans.goal === 'time' ? [[0, 99]] : [])] } : ans;
+  const cands = pool.map(r => {
+    const tg = r.isLoop ? targetsOf(ansGen) : [r.line && lineLen(r.line) * 2 / 1000];
+    const c = buildCourse(r, ansGen, tg); return c && { route: r, course: c, km: c.lengthM / 1000, startPt: c.out[0] };
+  }).filter(Boolean);
+  let res = await evaluate(cands, ansGen, gen, false);
+  if (road && ans.goal === 'time') res = res.filter(c => Math.abs(c.timeMin - ans.time) <= ans.time * 0.25 || c.km <= 10);
+  // diversité : pas deux sorties de même départ et de longueur voisine ; boucles avant allers-retours
+  res.sort((a, b) => (b.route.isLoop - a.route.isLoop) || (b.score - a.score));
+  const kept = []; for (const c of res) if (kept.every(k => hav(k.startPt, c.startPt) > 500 || Math.abs(k.km - c.km) > 1.5)) kept.push(c);
+  // garantie route : au moins deux sorties de 0 à 10 km quand c'est possible
+  if (road) {
+    const short = kept.filter(c => c.km <= 10), long = kept.filter(c => c.km > 10);
+    res = [...short.slice(0, 3), ...long.slice(0, 3)];
+  } else res = kept.slice(0, 5);
+  res.sort((a, b) => a.km - b.km);
   if (gen !== S.gen) return;
-  $('#genStatus').textContent = res.length ? 'Ces boucles n’existent dans aucun topo : Balise les a tracées sur des sentiers, chemins et routes réels, mais personne ne les a vérifiées sur le terrain.' : 'Aucune boucle satisfaisante trouvée avec ces critères.';
+  $('#genStatus').textContent = res.length
+    ? (road ? 'Sorties tracées par Balise sur des routes et rues réelles, jamais vérifiées sur le terrain : trottoirs, circulation et éclairage restent à juger sur place.' : 'Ces boucles n’existent dans aucun topo : Balise les a tracées sur des sentiers, chemins et routes réels, mais personne ne les a vérifiées sur le terrain.')
+    : 'Aucune sortie n’a pu être calculée ici (service IGN indisponible ou zone hors de France). Réessaie dans un instant.';
   const base = S.results.length;
   S.results = S.results.concat(res);
   const ul = $('#generated'); ul.innerHTML = '';
@@ -750,9 +778,9 @@ function renderDetail(c) {
      <a class="btn plain" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=${car ? 'driving' : 'walking'}">Google Maps</a>
    </div>
    <h3>Vérifier sur Strava</h3>
-   <ul class="list"><li>La carte de chaleur Strava montre si des coureurs passent vraiment par là. Connecte-toi à Strava si la carte reste vide.</li>
-     <li>Pour l’enregistrer dans Strava : envoie le GPX, puis sur strava.com (ordinateur) va dans Tableau de bord, Mes itinéraires, Créer un itinéraire, et importe le fichier.</li></ul>
-   <div class="btn-row"><a class="btn strava" target="_blank" rel="noopener" href="${stravaHeatmap(c)}">Carte de chaleur Strava</a><button type="button" class="btn plain" id="gpxStravaBtn">GPX pour Strava</button></div>
+   <ul class="list"><li><b>Voir la trace exacte dans Strava :</b> Strava n’accepte pas de trace par lien. Télécharge le GPX, puis sur strava.com depuis un ordinateur : Tableau de bord, Mes itinéraires, Créer un itinéraire, bouton d’import. La trace s’affiche alors avec la carte de chaleur dessous.</li>
+     <li><b>Voir la fréquentation de la zone :</b> le bouton orange ouvre la carte de chaleur Strava centrée sur ce parcours. Sur iPhone, ce lien peut ouvrir l’app Strava à ta position plutôt qu’ici.</li></ul>
+   <div class="btn-row"><button type="button" class="btn plain" id="gpxStravaBtn">GPX pour Strava</button><a class="btn strava" target="_blank" rel="noopener" href="${stravaHeatmap(c)}">Zone sur Strava</a></div>
    <h3>Fiabilité ${c.conf.level.toLowerCase()} ${dots(c.conf.score)}</h3>
    <ul class="list">${c.conf.reasons.map(r => `<li class="${r.startsWith('✓') ? 'yes' : 'no'}">${esc(r.replace(/^[✓✗]\s*/, ''))}</li>`).join('')}
      <li><span class="k">Source</span><br>${esc(c.route.sourceLabel)} — ${esc(c.route.licence)}</li></ul>
