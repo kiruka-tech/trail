@@ -1,6 +1,6 @@
 // Service worker : met en cache l'interface (pas les données des API).
-const VERSION = 'balise-v8';
-const SHELL = ['./', 'index.html', 'style.css?v=8', 'core.js?v=8', 'app.js?v=8', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/logo.svg',
+const VERSION = 'balise-v9';
+const SHELL = ['./', 'index.html', 'style.css?v=9', 'core.js?v=9', 'app.js?v=9', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/logo.svg',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

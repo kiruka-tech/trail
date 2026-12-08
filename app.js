@@ -404,9 +404,9 @@ function retraceRatio(line) {
   return pts.length ? rep / pts.length : 0;
 }
 async function ignLoop(start, wps, road) {
+  // 3 contraintes au plus (limite du service IGN)
   const C = road
     ? [{ constraintType: 'banned', key: 'nature', operator: '=', value: 'sentier' }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'chemin' },
-       { constraintType: 'banned', key: 'nature', operator: '=', value: 'escalier' }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'type_autoroutier' },
        { constraintType: 'avoid', key: 'importance', operator: '<=', value: 2 }]
     : [{ constraintType: 'avoid', key: 'importance', operator: '<=', value: 3 }, { constraintType: 'banned', key: 'nature', operator: '=', value: 'type_autoroutier' },
        { constraintType: 'banned', key: 'nature', operator: '=', value: 'route_a_2_chaussees' }];
@@ -432,9 +432,9 @@ async function generateLoops(ans, gen, radiusKm) {
   }
   const targets = targetsOf(ans).slice(0, 2);
   const jobs = [];
-  for (const s of starts) for (const km of targets) for (const th of [Math.random() * 360].map(b => [b, b + 120, b + 240]).flat())
+  for (const s of starts) for (const km of targets) for (const th of [Math.random() * 360].map(b => [b, b + 90, b + 180, b + 270]).flat())
     jobs.push({ s, km, th });
-  const chosen = jobs.slice(0, 8);
+  const chosen = jobs.slice(0, 12);
   const found = [];
   await Promise.all(chosen.map(async ({ s, km, th }) => {
     let R = km * 1000 / (2 * Math.PI) * 0.78;
@@ -446,8 +446,8 @@ async function generateLoops(ans, gen, radiusKm) {
         const g = await ignLoop(s, wps, road);
         const err = g.length / 1000 / km - 1;
         if (Math.abs(err) > 0.2 && attempt === 0) { R *= km / (g.length / 1000); continue; }
-        if (road ? g.paved < 0.8 : g.path + g.track < 0.4) return;
-        if (retraceRatio(g.line) > 0.3) return;
+        if (road ? g.paved < 0.8 : g.path + g.track < 0.35) return;
+        if (retraceRatio(g.line) > 0.35) return;
         found.push({ g, s, th, km });
       } catch { }
       return;
