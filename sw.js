@@ -1,6 +1,6 @@
 // Service worker : met en cache l'interface (pas les données des API).
-const VERSION = 'tt-v3';
-const SHELL = ['./', 'index.html', 'style.css?v=3', 'core.js?v=3', 'app.js?v=3', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
+const VERSION = 'tt-v4';
+const SHELL = ['./', 'index.html', 'style.css?v=4', 'core.js?v=4', 'app.js?v=4', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

@@ -438,6 +438,7 @@ function ensureMap() {
 
 // ---------------------------------------------------------------- vue 3D (MapLibre + relief)
 let ml3dPromise = null, current = null, fly = null;
+const EXAG = 1.3;
 function loadMapLibre() {
   if (window.maplibregl) return Promise.resolve();
   if (!ml3dPromise) { loadCSS(CFG.maplibre + '.css'); ml3dPromise = loadScript(CFG.maplibre + '.js'); }
@@ -475,7 +476,7 @@ async function show3D(c) {
           { id: 'start', type: 'circle', source: 'route', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 8, 'circle-color': '#2b8a3e', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
           { id: 'runner', type: 'circle', source: 'runner', paint: { 'circle-radius': 7, 'circle-color': '#1c7ed6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
         ],
-        terrain: { source: 'dem', exaggeration: 1.4 },
+        terrain: { source: 'dem', exaggeration: EXAG },
       },
     });
     S.map3d.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -501,6 +502,10 @@ function startFly() {
   const line = c.course.out, cd = cumDist(line), L = cd[cd.length - 1];
   const at = s => { let i = 1; while (i < cd.length - 1 && cd[i] < s) i++; const f = cd[i] > cd[i - 1] ? (s - cd[i - 1]) / (cd[i] - cd[i - 1]) : 0; const a = line[i - 1], b = line[i]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; };
   const dur = Math.max(20, Math.min(70, L / 1000 * 2.5)) * 1000;
+  let prof = (c.profileOneWay || []).filter(q => q.e != null);
+  if (c.course.kind === 'oab' && prof.length) { const Lm = prof[prof.length - 1].d; prof = prof.concat(prof.slice(0, -1).reverse().map(q => ({ ...q, d: 2 * Lm - q.d }))); }
+  const PL = prof.length ? prof[prof.length - 1].d : 1;
+  const eleAt = s => { if (!prof.length) return 0; const d = s / L * PL; let i = 0; while (i < prof.length - 2 && prof[i + 1].d < d) i++; const a = prof[i], b = prof[i + 1] || a, f = b.d > a.d ? (d - a.d) / (b.d - a.d) : 0; return a.e + (b.e - a.e) * Math.max(0, Math.min(1, f)); };
   let t0 = null, brg = bearing(at(0), at(Math.min(L, 400)));
   $('#flyBtn').textContent = '■ Stop';
   const step = ts => {
@@ -508,7 +513,12 @@ function startFly() {
     const k = Math.min(1, (ts - t0) / dur), s = k * L, p = at(s), ahead = at(Math.min(L, s + 400));
     let target = bearing(p, ahead), diff = ((target - brg + 540) % 360) - 180; brg = (brg + diff * 0.04 + 360) % 360;
     m.getSource('runner').setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } });
-    m.jumpTo({ center: p, bearing: brg, pitch: 64, zoom: 14.6 });
+    // caméra placée derrière et au-dessus du coureur (altitude IGN du profil × exagération du relief)
+    const elev = eleAt(s) * EXAG, back = 650, up = 380, rad = brg * Math.PI / 180;
+    const cam = [p[0] - (back * Math.sin(rad)) / (111320 * Math.cos(p[1] * Math.PI / 180)), p[1] - (back * Math.cos(rad)) / 110540];
+    const camElev = Math.max(elev + up, eleAt(Math.max(0, s - back)) * EXAG + 200);
+    if (m.calculateCameraOptionsFromTo) m.jumpTo(m.calculateCameraOptionsFromTo(maplibregl.LngLat.convert(cam), camElev, maplibregl.LngLat.convert(p), elev));
+    else m.jumpTo({ center: p, bearing: brg, pitch: 62, zoom: 14.6 });
     if (k < 1) fly.raf = requestAnimationFrame(step); else stopFly();
   };
   fly = { raf: requestAnimationFrame(step) };
