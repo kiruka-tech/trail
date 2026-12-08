@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trouve ton trail</title>
+<meta name="theme-color" content="#1f3b2d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Trail">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button id="backBtn" class="icon-btn" hidden aria-label="Retour">‹</button>
+  <h1 id="title">Trouve ton trail</h1>
+  <button id="settingsBtn" class="icon-btn" aria-label="Réglages">⚙︎</button>
+</header>
+
+<!-- ÉCRAN 1 : QUESTIONS -->
+<main id="screen-form" class="screen">
+  <form id="form" autocomplete="off">
+    <section class="card">
+      <h2>1. Départ</h2>
+      <div class="row">
+        <button type="button" id="geoBtn" class="btn secondary">📍 Ma position</button>
+        <span id="originLabel" class="muted">Aucun lieu choisi</span>
+      </div>
+      <div class="search-wrap">
+        <input id="placeInput" type="search" placeholder="…ou tape un lieu (ex. Lans-en-Vercors)" enterkeyhint="search">
+        <ul id="placeSuggest" class="suggest" hidden></ul>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Comment tu y vas ?</h2>
+      <div class="seg" data-name="access">
+        <button type="button" data-v="car" class="on">🚗 Voiture</button>
+        <button type="button" data-v="foot">👟 À pied</button>
+      </div>
+      <div data-show="access=car">
+        <label>Rayon max : <b><output id="radiusOut">30</output> km</b>
+          <input type="range" id="radius" min="5" max="60" step="5" value="30"></label>
+        <label>Trajet max : <b><output id="driveOut">45</output> min</b>
+          <input type="range" id="driveMax" min="10" max="90" step="5" value="45"></label>
+      </div>
+      <div data-show="access=foot" hidden>
+        <label>Départ à moins de : <b><output id="walkOut">2</output> km</b>
+          <input type="range" id="walkMax" min="0.5" max="5" step="0.5" value="2"></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Durée ou distance</h2>
+      <div class="seg" data-name="goal">
+        <button type="button" data-v="time" class="on">⏱ Durée</button>
+        <button type="button" data-v="dist">📏 Distance</button>
+      </div>
+      <label data-show="goal=time">Durée : <b><output id="timeOut">2 h 00</output></b>
+        <input type="range" id="timeTarget" min="30" max="360" step="15" value="120"></label>
+      <label data-show="goal=dist" hidden>Distance : <b><output id="distOut">20</output> km</b>
+        <input type="range" id="distTarget" min="5" max="50" step="1" value="20"></label>
+      <p class="hint">Tolérance ±20 %.</p>
+    </section>
+
+    <section class="card">
+      <h2>4. Format</h2>
+      <div class="seg" data-name="shape">
+        <button type="button" data-v="any" class="on">Indifférent</button>
+        <button type="button" data-v="loop">🔁 Boucle</button>
+        <button type="button" data-v="oab">↔︎ Aller-retour</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>5. Dénivelé positif</h2>
+      <div class="row two">
+        <label>entre <input type="number" id="dplusMin" inputmode="numeric" value="0" min="0" step="50"> m</label>
+        <label>et <input type="number" id="dplusMax" inputmode="numeric" value="1500" min="0" step="50"> m</label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>6. Terrain</h2>
+      <div class="seg" data-name="terrain">
+        <button type="button" data-v="any" class="on">Indifférent</button>
+        <button type="button" data-v="smooth">Roulant</button>
+        <button type="button" data-v="tech">Technique</button>
+      </div>
+    </section>
+
+    <button type="submit" id="searchBtn" class="btn primary big">Chercher des parcours</button>
+    <p class="hint center">Les parcours proviennent de sources ouvertes (OpenStreetMap, Département de l'Isère, Geotrek). Aucun parcours n'est garanti ouvert : vérifie toujours sur place.</p>
+  </form>
+</main>
+
+<!-- ÉCRAN 2 : RÉSULTATS -->
+<main id="screen-results" class="screen" hidden>
+  <div id="progress" class="progress" hidden><div class="spinner"></div><span id="progressText">Recherche…</span></div>
+  <div id="resultsSummary" class="muted pad"></div>
+  <ul id="results" class="results"></ul>
+  <div id="seeAlso" class="card"></div>
+</main>
+
+<!-- ÉCRAN 3 : DÉTAIL -->
+<main id="screen-detail" class="screen" hidden>
+  <div id="map"></div>
+  <div id="detail" class="pad"></div>
+</main>
+
+<!-- RÉGLAGES -->
+<dialog id="settings">
+  <form method="dialog" class="settings">
+    <h2>Réglages</h2>
+    <label>Allure de référence (min:s par km)
+      <input id="paceInput" type="text" inputmode="numeric" pattern="\d{1,2}:\d{2}" value="6:40"></label>
+    <label>…sur un terrain à environ (m D+ par km)
+      <input id="refDplusInput" type="number" inputmode="numeric" value="29" min="0" max="150"></label>
+    <p class="hint">Par défaut : TLA Le Passipla, 21 km et 600 m D+ en 2 h 20, soit 6:40/km pour ~29 m D+/km. La durée estimée utilise les « kilomètres-effort » (1 km + 100 m D+ = 2 km-effort), calés sur cette référence.</p>
+    <label class="check"><input id="osmChk" type="checkbox" checked> Source OpenStreetMap (sentiers balisés)</label>
+    <label class="check"><input id="pdesiChk" type="checkbox" checked> Source Département de l'Isère (parcours trail officiels)</label>
+    <label class="check"><input id="geotrekChk" type="checkbox" checked> Source Geotrek (Parc national des Écrins)</label>
+    <button class="btn secondary" id="clearCache" type="button">Vider le cache des données</button>
+    <div class="row end"><button class="btn primary" value="ok">OK</button></div>
+    <p class="hint">Données : © contributeurs OpenStreetMap (ODbL) · Département de l'Isère (Licence Ouverte 2.0) · Parc national des Écrins (Licence Ouverte 2.0) · IGN Géoplateforme · Open-Meteo.</p>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
