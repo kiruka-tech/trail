@@ -1,5 +1,5 @@
 // Service worker : met en cache l'interface (pas les données des API).
-const VERSION = 'tt-v1';
+const VERSION = 'tt-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css', 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'];
 
