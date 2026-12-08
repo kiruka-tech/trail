@@ -49,3 +49,14 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 .settings{padding:16px}.settings h2{margin:0 0 6px}
 .check{display:flex;gap:8px;align-items:center;font-size:14px}.check input{width:auto;margin:0}
 .settings .btn.secondary{margin-top:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips button{border:1px solid var(--line);background:#fff;border-radius:20px;padding:6px 11px;font-size:14px;color:var(--ink);cursor:pointer}
+.chips button.on{background:var(--green);border-color:var(--green);color:#fff}
+#mapWrap{position:relative}
+#map3d{height:56vh;min-height:300px;width:100%;background:#cfd8cf}
+.view-toggle{position:absolute;z-index:1001;top:10px;left:10px;display:flex;background:#fff;border-radius:9px;box-shadow:0 1px 4px rgba(0,0,0,.25);overflow:hidden}
+.view-toggle button,.ctrl3d button{border:0;background:#fff;padding:8px 13px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
+.view-toggle button.on{background:var(--green);color:#fff}
+.ctrl3d{position:absolute;z-index:1001;bottom:28px;left:10px;display:flex;gap:6px}
+.ctrl3d button{border-radius:9px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+#flyBtn{background:var(--accent);color:#fff}

@@ -31,6 +31,7 @@
         <button type="button" id="geoBtn" class="btn secondary">📍 Ma position</button>
         <span id="originLabel" class="muted">Aucun lieu choisi</span>
       </div>
+      <div id="favs" class="chips"></div>
       <div class="search-wrap">
         <input id="placeInput" type="search" placeholder="…ou tape un lieu (ex. Lans-en-Vercors)" enterkeyhint="search">
         <ul id="placeSuggest" class="suggest" hidden></ul>
@@ -44,9 +45,7 @@
         <button type="button" data-v="foot">👟 À pied</button>
       </div>
       <div data-show="access=car">
-        <label>Rayon max : <b><output id="radiusOut">30</output> km</b>
-          <input type="range" id="radius" min="5" max="60" step="5" value="30"></label>
-        <label>Trajet max : <b><output id="driveOut">45</output> min</b>
+        <label>Trajet en voiture : <b>jusqu’à <output id="driveOut">45</output> min</b>
           <input type="range" id="driveMax" min="10" max="90" step="5" value="45"></label>
       </div>
       <div data-show="access=foot" hidden>
@@ -95,7 +94,7 @@
     </section>
 
     <button type="submit" id="searchBtn" class="btn primary big">Chercher des parcours</button>
-    <p class="hint center">Les parcours proviennent de sources ouvertes (OpenStreetMap, Département de l'Isère, Geotrek). Aucun parcours n'est garanti ouvert : vérifie toujours sur place.</p>
+    <p class="hint center">Les parcours proviennent de sources ouvertes (OpenStreetMap, Départements de l'Isère et de l'Ain, parcs naturels). Aucun parcours n'est garanti ouvert : vérifie toujours sur place.</p>
   </form>
 </main>
 
@@ -109,7 +108,12 @@
 
 <!-- ÉCRAN 3 : DÉTAIL -->
 <main id="screen-detail" class="screen" hidden>
-  <div id="map"></div>
+  <div id="mapWrap">
+    <div id="map"></div>
+    <div id="map3d" hidden></div>
+    <div class="view-toggle"><button type="button" data-v="2d" class="on">Carte</button><button type="button" data-v="3d">3D</button></div>
+    <div id="ctrl3d" class="ctrl3d" hidden><button type="button" id="flyBtn">▶ Survol</button><button type="button" id="baseBtn">Topo</button></div>
+  </div>
   <div id="detail" class="pad"></div>
 </main>
 
@@ -124,14 +128,16 @@
     <p class="hint">Par défaut : TLA Le Passipla, 21 km et 600 m D+ en 2 h 20, soit 6:40/km pour ~29 m D+/km. La durée estimée utilise les « kilomètres-effort » (1 km + 100 m D+ = 2 km-effort), calés sur cette référence.</p>
     <label class="check"><input id="osmChk" type="checkbox" checked> Source OpenStreetMap (sentiers balisés)</label>
     <label class="check"><input id="pdesiChk" type="checkbox" checked> Source Département de l'Isère (parcours trail officiels)</label>
-    <label class="check"><input id="geotrekChk" type="checkbox" checked> Source Geotrek (Parc national des Écrins)</label>
+    <label class="check"><input id="geotrekChk" type="checkbox" checked> Source Geotrek (Écrins, Haut-Jura)</label>
+    <label class="check"><input id="ainChk" type="checkbox" checked> Source Département de l'Ain (PDIPR)</label>
     <button class="btn secondary" id="clearCache" type="button">Vider le cache des données</button>
     <div class="row end"><button class="btn primary" value="ok">OK</button></div>
-    <p class="hint">Données : © contributeurs OpenStreetMap (ODbL) · Département de l'Isère (Licence Ouverte 2.0) · Parc national des Écrins (Licence Ouverte 2.0) · IGN Géoplateforme · Open-Meteo.</p>
+    <p class="hint">Données : © contributeurs OpenStreetMap (ODbL) · Département de l'Isère (Licence Ouverte 2.0) · Parcs des Écrins et du Haut-Jura · Département de l'Ain (Licence Ouverte 2.0) · IGN Géoplateforme · Terrain Tiles AWS · IGN Géoplateforme · Open-Meteo.</p>
   </form>
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

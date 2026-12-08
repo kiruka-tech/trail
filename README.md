@@ -1,8 +1,14 @@
-# Trouve ton trail — V1 (test Isère)
+# Trouve ton trail — V2
 
 Application web installable sur l'iPhone. Elle pose 6 questions, puis cherche des itinéraires **déjà recensés** autour d'un point : OpenStreetMap partout en France, plus des sources officielles en Isère. Elle les filtre, calcule le D+ réel sur le modèle de terrain de l'IGN et estime la durée avec ton allure. Elle affiche le trajet jusqu'au départ, la source et un niveau de confiance, puis exporte le GPX pour Garmin.
 
 Pas de serveur, pas de compte, pas de clé d'API : tout tourne dans le navigateur.
+
+## Nouveautés V2
+
+- **Base d'itinéraires précalculée** (`data/`) pour Grenoble / Saint-Martin-d'Hères, Chambéry et le Haut-Jura (Longchaumois, Les Rousses). Elle est reconstruite chaque lundi par GitHub Actions (`.github/workflows/build-db.yml`, script `scripts/build-db.js`) à partir d'OpenStreetMap, du PDESI Trail de l'Isère, de Geotrek (Écrins, Haut-Jura) et du PDIPR de l'Ain. Les profils altimétriques IGN y sont déjà calculés : depuis une zone favorite, la recherche n'appelle plus Overpass ni l'altimétrie et répond en une seconde environ. Reconstruction manuelle : onglet *Actions* → *Construire la base d'itinéraires* → *Run workflow*.
+- **Vue 3D** du parcours sélectionné (MapLibre, relief Terrain Tiles AWS, photo aérienne IGN ou topo) avec **survol animé**.
+- Question voiture posée **en minutes uniquement**, et raccourcis vers les lieux favoris.
 
 ## Mettre en ligne (gratuit, 5 minutes)
 
