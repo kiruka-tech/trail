@@ -7,12 +7,12 @@
    "lon": 5.76,
    "r": 55,
    "file": "data/grenoble.json",
-   "builtAt": "2026-12-14T05:41:39.515Z",
-   "count": 463,
+   "builtAt": "2026-12-21T04:18:28.988Z",
+   "count": 464,
    "sources": {
     "osm": {
      "ok": true,
-     "n": 260
+     "n": 261
     },
     "pdesi": {
      "ok": true,
@@ -35,7 +35,7 @@
    "lon": 5.92,
    "r": 45,
    "file": "data/chambery.json",
-   "builtAt": "2026-12-14T05:46:56.766Z",
+   "builtAt": "2026-12-21T04:19:53.784Z",
    "count": 336,
    "sources": {
     "osm": {
@@ -63,7 +63,7 @@
    "lon": 6,
    "r": 40,
    "file": "data/hautjura.json",
-   "builtAt": "2026-12-14T05:53:55.859Z",
+   "builtAt": "2026-12-21T04:21:15.467Z",
    "count": 458,
    "sources": {
     "osm": {
@@ -85,5 +85,5 @@
    }
   }
  ],
- "builtAt": "2026-12-14T05:53:55.867Z"
+ "builtAt": "2026-12-21T04:21:15.474Z"
 }
